@@ -72,6 +72,20 @@ export const TEMPLATES: TemplateDef[] = [
     ].join('\n')
   },
   {
+    key: 'mailboxProblem',
+    label: 'Mailbox cannot be read',
+    when: 'To the mailbox owner, once, when its inbox has failed a few rounds in a row (cleared when it works again).',
+    vars: { name: 'their name', address: 'the mailbox', problem: 'what went wrong, in plain words', since: 'when it started', link: 'the Mailboxes screen' },
+    subject: 'Hedwig cannot read {{address}}',
+    body: [
+      'Hi {{name}},', '',
+      'Since {{since}}, Hedwig has not been able to read the inbox of {{address}}:',
+      '{{problem}}', '',
+      'Until it works again, replies to your campaigns from this mailbox are not picked up. Hedwig keeps trying on its own.',
+      'Check the mailbox at your email provider (password, locked account, storage full), then look at {{link}}.'
+    ].join('\n')
+  },
+  {
     key: 'signupNote',
     label: 'New sign-up (to admins)',
     when: 'To each ADMIN_EMAILS address when someone signs up.',

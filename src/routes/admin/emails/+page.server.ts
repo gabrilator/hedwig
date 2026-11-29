@@ -30,7 +30,8 @@ function sample(key: string, origin: string, me: { name: string; email: string }
     name: me.name, email: me.email, loginUrl: `${origin}/login`, accountUrl: `${origin}/team`, resetUrl: `${origin}/forgot`, mailboxesUrl: `${origin}/mailboxes`,
     resetLink: `${origin}/reset/this-is-a-test-link`, minutes: '60', inviter: me.name, inviterEmail: me.email, team: 'Example team', link: `${origin}/join/this-is-a-test-link`, days: '14',
     label: 'Interested', who: 'Example Co (lead@example.com)', company: 'Example Co', campaign: 'Example campaign', kind: 'sounds interested', reply: 'Sounds good, send me more.', reason: 'They asked for more.',
-    source: 'newsletter / email, landed on /', total: '42', adminUrl: `${origin}/admin`
+    source: 'newsletter / email, landed on /', total: '42', adminUrl: `${origin}/admin`,
+    address: 'sales@example.com', problem: 'mail.example.com stopped answering (the connection timed out). Hedwig keeps trying.', since: new Date().toUTCString()
   };
   return Object.fromEntries(Object.keys(def.vars).map((k) => [k, base[k] ?? `(${k})`]));
 }

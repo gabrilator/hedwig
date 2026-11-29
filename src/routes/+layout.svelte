@@ -94,6 +94,9 @@
         <button class="logo" type="button" onclick={() => { fly(); goto('/campaigns'); }}><Owl size={30} /><span class="word disp">Hedwig</span></button>
         <span class="mtop-r">{#if theme.known}<button class="linkbtn mute" type="button" onclick={toggleTheme}>{theme.light ? 'dark' : 'light'}</button>{/if}<a class="orgsw" href="/team">{data.space?.name} ▾</a></span>
       </div>
+      {#if data.mailboxProblems?.length && page.url.pathname !== '/mailboxes'}
+        <a class="flash err mbanner" href="/mailboxes">Hedwig cannot read {data.mailboxProblems.join(', ')} right now, so replies there are not picked up. Hedwig keeps trying. See Mailboxes →</a>
+      {/if}
       {@render children()}
     </main>
     <nav class="bottom">
@@ -104,3 +107,7 @@
   {@render children()}
 {/if}
 <Flight />
+
+<style>
+  .mbanner { display: block; text-decoration: none; color: inherit; }
+</style>

@@ -141,6 +141,9 @@ async function main() {
     try { await agenda.drain(20_000); await agenda.stop(); } catch (e) { console.error(e); }
     process.exit(0);
   };
+  // A promise a library forgot to handle is logged, not fatal: every job already reports its own failure. A thrown
+  // exception still ends the process (its state is unknown), and start.js starts the worker again without the web.
+  process.on('unhandledRejection', (reason: any) => console.error(`[hedwig-worker] unhandled rejection, kept running: ${reason?.stack ?? reason}`));
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
   process.on('SIGINT', () => void shutdown('SIGINT'));
 }

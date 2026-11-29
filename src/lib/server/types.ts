@@ -114,7 +114,11 @@ export interface EmailAccountDoc {
   microsoft?: { tenantId: string; scopes: string[]; homeAccountId?: string };
   imap?: ServerSpec;
   smtp?: ServerSpec;
-  sync: { deltaLink?: string; lastUid?: number; uidValidity?: number; lastSyncAt?: Date; lastError?: string; baselineDone?: boolean };
+  sync: {
+    deltaLink?: string; lastUid?: number; uidValidity?: number; lastSyncAt?: Date; lastError?: string; baselineDone?: boolean;
+    /** inbox rounds failed in a row, since when, and when the owner was emailed about it; all cleared by the next good round */
+    failures?: number; failingSince?: Date; notifiedAt?: Date;
+  };
   dns?: DnsResult;
   createdAt: Date;
 }

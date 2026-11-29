@@ -6,6 +6,8 @@ import { providerFor } from './mail/provider';
 import type { InboundFull, InboundItem } from './mail/types';
 import { escapeHtml, htmlToText, wrapEmailHtml } from './render';
 import { recordEvent } from './stats';
+import { renderSystemEmail } from './emailTemplates';
+import { sendSystemMail } from './systemMail';
 import type { CampaignDoc, EmailAccountDoc, LeadDoc, MessageDoc } from './types';
 
 const BOUNCE_FROM = /^(postmaster|mailer-daemon|mail-daemon|no-?reply@.*(microsoftexchange|outlook)|microsoftexchange)/i;
@@ -151,18 +153,64 @@ export async function syncAccount(db: Db, account: EmailAccountDoc): Promise<Syn
         console.error(`[inbox] ${account.address} item ${item.providerId}: ${e?.message ?? e}`);
       }
     }
-    // Providers preserve cursor state by spreading their input, which may contain a previous error.
-    const { lastError: _previousError, ...cleanState } = state as typeof state & { lastError?: string };
+    // Providers preserve cursor state by spreading their input, which may contain a previous error and failure count.
+    const { lastError: _e, failures: _f, failingSince: _s, notifiedAt: _n, ...cleanState } = state as typeof state & EmailAccountDoc['sync'];
     await c.emailAccounts.updateOne({ _id: account._id }, { $set: { sync: { ...cleanState, lastSyncAt: new Date() } } });
   } catch (e: any) {
-    const message = String(e?.message ?? e).slice(0, 500);
-    const authProblem = /invalid_grant|AADSTS|401|Authentication|AUTHENTICATIONFAILED|Invalid credentials|Login failed/i.test(message);
-    await c.emailAccounts.updateOne({ _id: account._id }, {
-      $set: { 'sync.lastError': message, 'sync.lastSyncAt': new Date(), ...(authProblem ? { status: 'error', pausedReason: `Login failed while reading the inbox: ${message}. Reconnect the mailbox.` } : {}) }
-    });
+    await recordSyncFailure(db, account, e);
     throw e;
   }
   return counts;
+}
+
+/** Rounds failed in a row before the owner is emailed: one hiccup is not worth an email, six minutes of them is. */
+export const NOTIFY_AFTER_FAILURES = 3;
+
+/** What a failed inbox round means, in words for the person who owns the mailbox. */
+export function describeSyncError(raw: string, host: string): string {
+  if (/ETIMEOUT|Socket timeout|timed? ?out|ETIMEDOUT|in required time|greeting/i.test(raw)) return `${host} stopped answering (${raw}). Hedwig keeps trying. A changed password or a locked mailbox at the provider often looks like this.`;
+  if (/ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ECONNRESET|getaddrinfo/i.test(raw)) return `Hedwig could not connect to ${host} (${raw}). Hedwig keeps trying. Check the server name and that the mailbox still exists.`;
+  return raw;
+}
+
+/**
+ * One failed round: the error goes on the mailbox (the Mailboxes screen and the banner show it), the count goes up,
+ * and after NOTIFY_AFTER_FAILURES rounds in a row the owner gets one email, claimed with a set-if-unset so it goes out
+ * once per outage. A login failure pauses the mailbox as before; anything else keeps it active and retried.
+ */
+export async function recordSyncFailure(db: Db, account: EmailAccountDoc, e: unknown, now = new Date()): Promise<void> {
+  const c = cols(db);
+  const raw = String((e as any)?.message ?? e).slice(0, 400);
+  const host = account.imap?.host ?? (account.kind === 'microsoft' ? 'Microsoft' : 'the mail server');
+  const authProblem = /invalid_grant|AADSTS|401|Authentication|AUTHENTICATIONFAILED|Invalid credentials|Login failed/i.test(raw);
+  const message = authProblem ? raw : describeSyncError(raw, host);
+  try {
+    await c.emailAccounts.updateOne({ _id: account._id }, {
+      $set: { 'sync.lastError': message, 'sync.lastSyncAt': now, ...(authProblem ? { status: 'error', pausedReason: `Login failed while reading the inbox: ${raw}. Reconnect the mailbox.` } : {}) },
+      $inc: { 'sync.failures': 1 }
+    });
+    await c.emailAccounts.updateOne({ _id: account._id, 'sync.failingSince': { $exists: false } }, { $set: { 'sync.failingSince': now } });
+    const claimed = await c.emailAccounts.findOneAndUpdate(
+      { _id: account._id, $or: [{ status: 'error' }, { 'sync.failures': { $gte: NOTIFY_AFTER_FAILURES } }], 'sync.notifiedAt': { $exists: false } },
+      { $set: { 'sync.notifiedAt': now } },
+      { returnDocument: 'after' }
+    );
+    if (claimed) await notifyMailboxProblem(db, claimed, authProblem ? `Login failed: ${raw}` : message);
+  } catch (err: any) {
+    console.error(`[inbox] ${account.address}: could not record the failure: ${err?.message ?? err}`);
+  }
+}
+
+async function notifyMailboxProblem(db: Db, account: EmailAccountDoc, problem: string): Promise<void> {
+  const owner = await cols(db).users.findOne({ _id: account.ownerUserId }, { projection: { email: 1, name: 1 } });
+  if (!owner) return;
+  const origin = (process.env.ORIGIN ?? '').replace(/\/$/, '');
+  const mail = await renderSystemEmail(db, 'mailboxProblem', {
+    name: owner.name, address: account.address, problem, since: (account.sync?.failingSince ?? new Date()).toUTCString(), link: `${origin}/mailboxes`
+  });
+  // Through Resend when configured, else the workspace's first mailbox (which may be this one, and then fails quietly).
+  const r = await sendSystemMail(db, account.space, { to: owner.email, ...mail });
+  if (!r.sent) console.error(`[inbox] could not tell ${owner.email} about ${account.address}: ${r.error}`);
 }
 
 export async function syncAll(db: Db): Promise<SyncCounts & { accounts: number; errors: number }> {

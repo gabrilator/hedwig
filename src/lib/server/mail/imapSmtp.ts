@@ -105,9 +105,17 @@ export class ImapSmtpProvider implements MailProvider {
       connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 30000
     });
   }
+  /**
+   * ImapFlow reports a connection that dies mid-command (a server that stops answering: "Socket timeout") as an 'error'
+   * event. With no listener Node treats that event as an uncaught exception and the whole process exits, which took
+   * Hedwig down every inbox round while one mailbox's server hung. The listener only logs: ImapFlow also rejects the
+   * command in flight when it closes the connection, so the caller still gets the error for that one mailbox.
+   */
   private imap() {
     const i = this.account.imap!;
-    return new ImapFlow({ host: i.host, port: i.port, secure: i.secure, auth: { user: i.user, pass: this.secrets().imapPass }, logger: false, emitLogs: false, connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 30000 } as any);
+    const client = new ImapFlow({ host: i.host, port: i.port, secure: i.secure, auth: { user: i.user, pass: this.secrets().imapPass }, logger: false, emitLogs: false, connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 30000 } as any);
+    client.on('error', (err: any) => console.error(`[imap] ${this.account.address} (${i.host}): ${err?.code ? `${err.code} ` : ''}${err?.message ?? err}`));
+    return client;
   }
   private async withImap<T>(fn: (client: ImapFlow) => Promise<T>): Promise<T> {
     const client = this.imap();

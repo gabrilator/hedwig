@@ -19,7 +19,11 @@ it('clears a prior connection error after successful sync, preserving the cursor
   expect(saved?.sync.lastSyncAt).toBeInstanceOf(Date);
   fetchNew.mockRejectedValueOnce(new Error('Connection timed out again'));
   await expect(syncAccount(db, saved!)).rejects.toThrow('Connection timed out again');
-  expect((await cols(db).emailAccounts.findOne({ _id: account._id }))?.sync.lastError).toBe('Connection timed out again');
+  // Stored in plain words for the Mailboxes screen, with the server's own error kept inside.
+  const failed = await cols(db).emailAccounts.findOne({ _id: account._id });
+  expect(failed?.sync.lastError).toBe('the mail server stopped answering (Connection timed out again). Hedwig keeps trying. A changed password or a locked mailbox at the provider often looks like this.');
+  expect(failed?.sync.failures).toBe(1);
+  expect(failed?.status).toBe('active');
 });
 
 it('removes inbound mail from the Inbox, recomputes the thread summary, and keeps sent mail and the lead status', async () => {
