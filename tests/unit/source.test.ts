@@ -56,3 +56,27 @@ describe('email templates', () => {
     expect(fillTemplate('Hi {{name}}, {{ email }} {{nope}}', { name: 'Ana', email: 'ana@example.com' })).toBe('Hi Ana, ana@example.com {{nope}}');
   });
 });
+
+describe('Umami tags', () => {
+  it('loads the recorder next to the script only when UMAMI_RECORDER is on, and nothing without a website id', async () => {
+    const { umamiTag, umamiRecorderUrl } = await import('../../src/lib/server/env');
+    const keep = { id: process.env.UMAMI_WEBSITE_ID, src: process.env.UMAMI_SCRIPT_URL, rec: process.env.UMAMI_RECORDER };
+    try {
+      process.env.UMAMI_WEBSITE_ID = '00000000-0000-4000-8000-000000000000';
+      process.env.UMAMI_SCRIPT_URL = 'https://stats.example.com/script.js';
+      delete process.env.UMAMI_RECORDER;
+      expect(umamiRecorderUrl()).toBeNull();
+      expect(umamiTag()).toBe('<script defer src="https://stats.example.com/script.js" data-website-id="00000000-0000-4000-8000-000000000000"></script>');
+      process.env.UMAMI_RECORDER = '1';
+      expect(umamiRecorderUrl()).toBe('https://stats.example.com/recorder.js');
+      expect(umamiTag()).toContain('<script defer src="https://stats.example.com/recorder.js" data-website-id="00000000-0000-4000-8000-000000000000"></script>');
+      process.env.UMAMI_SCRIPT_URL = 'http://stats.example.com/script.js';
+      expect(umamiTag()).toContain('https://cloud.umami.is/script.js');
+      delete process.env.UMAMI_WEBSITE_ID;
+      expect(umamiTag()).toBe('');
+      expect(umamiRecorderUrl()).toBeNull();
+    } finally {
+      for (const [k, v] of [['UMAMI_WEBSITE_ID', keep.id], ['UMAMI_SCRIPT_URL', keep.src], ['UMAMI_RECORDER', keep.rec]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    }
+  });
+});

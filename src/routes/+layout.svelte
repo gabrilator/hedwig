@@ -35,8 +35,14 @@
     }
   }
 
+  // The session recorder runs on signed-out pages only. Logging in or signing up moves to the app without a page load, so
+  // the recorder would keep running there: reload once, and the server leaves it out for a signed-in page.
+  let recording = false;
+  $effect(() => { if (data.user && recording) location.reload(); });
+
   onMount(() => {
     readTheme();
+    recording = !data.user && !!data.umami?.recorder;
     if (data.umami) {
       if ((window as any).umami) umamiReady();
       else document.querySelector('script[data-website-id]')?.addEventListener('load', umamiReady, { once: true });
@@ -55,6 +61,7 @@
 <svelte:head>
   <title>Hedwig</title>
   {#if data.umami}<script defer src={data.umami.src} data-website-id={data.umami.id}></script>{/if}
+  {#if data.umami?.recorder}<script defer src={data.umami.recorder} data-website-id={data.umami.id}></script>{/if}
 </svelte:head>
 
 {#if data.user && !page.url.pathname.startsWith('/blog')}

@@ -31,10 +31,19 @@ export const umamiScriptUrl = () => {
   if (!v) return 'https://cloud.umami.is/script.js';
   try { const u = new URL(v); return u.protocol === 'https:' || u.hostname === 'localhost' ? u.toString() : 'https://cloud.umami.is/script.js'; } catch { return 'https://cloud.umami.is/script.js'; }
 };
-/** The Umami script tag, or '' when UMAMI_WEBSITE_ID is not set. */
+/**
+ * Umami's session recorder (recorder.js, next to script.js) when UMAMI_RECORDER is on. Only ever loaded on signed-out
+ * pages (home, blog, sign-up, log-in): inside the app a recording would capture people's leads, replies and mailboxes.
+ */
+export const umamiRecorderUrl = () =>
+  umamiWebsiteId() && /^(1|true|on|yes)$/i.test(envOpt('UMAMI_RECORDER') ?? '') ? new URL('recorder.js', umamiScriptUrl()).toString() : null;
+/** The Umami script tags for a signed-out page, or '' when UMAMI_WEBSITE_ID is not set. */
 export const umamiTag = () => {
   const id = umamiWebsiteId();
-  return id ? `<script defer src="${umamiScriptUrl().replace(/"/g, '')}" data-website-id="${id}"></script>` : '';
+  if (!id) return '';
+  const rec = umamiRecorderUrl();
+  return `<script defer src="${umamiScriptUrl().replace(/"/g, '')}" data-website-id="${id}"></script>` +
+    (rec ? `<script defer src="${rec.replace(/"/g, '')}" data-website-id="${id}"></script>` : '');
 };
 /** The Umami dashboard (the script's own site), for a link on /admin. */
 export const umamiDashboard = () => (umamiWebsiteId() ? new URL(umamiScriptUrl()).origin : null);
