@@ -1,14 +1,23 @@
-import type { Handle } from '@sveltejs/kit';
+import type { Handle, RequestEvent } from '@sveltejs/kit';
 import { redirect } from '@sveltejs/kit';
+import { SOURCE_COOKIE, SOURCE_DAYS, decodeSource, encodeSource, nextSource, sourceOf, tracksSource } from '$lib/server/source';
 import { env as dyn } from '$env/dynamic/private';
 import { cols, ensureIndexes, getDb } from '$lib/server/db';
 import { SESSION_COOKIE, SPACE_COOKIE, bootstrap, userForToken } from '$lib/server/auth';
 import { pickSpace, spacesFor } from '$lib/server/scope';
 import { canonicalRedirect, csrfBlocked, isPublicPath } from '$lib/server/host';
-import { envOpt } from '$lib/server/env';
+import { envOpt, originHost, secureCookies, trackingBase } from '$lib/server/env';
 
 // SvelteKit exposes .env through $env/dynamic/private; the shared server code reads process.env, so mirror it once.
 for (const [k, v] of Object.entries(dyn)) if (v !== undefined && process.env[k] === undefined) process.env[k] = v;
+
+/** Where a signed-out visitor came from, kept in a first-party cookie until they sign up (source.ts). */
+function recordSource(event: RequestEvent) {
+  const own = [event.url.hostname, originHost(), (() => { try { return new URL(trackingBase()).hostname; } catch { return null; } })()].filter(Boolean) as string[];
+  const visit = sourceOf(event.url, event.request.headers.get('referer'), own.map((h) => h.toLowerCase()));
+  const next = nextSource(decodeSource(event.cookies.get(SOURCE_COOKIE)), visit);
+  if (next) event.cookies.set(SOURCE_COOKIE, encodeSource(next), { path: '/', httpOnly: true, sameSite: 'lax', secure: secureCookies(), maxAge: SOURCE_DAYS * 86400 });
+}
 
 let booted: Promise<void> | null = null;
 async function boot() {
@@ -40,6 +49,7 @@ export const handle: Handle = async ({ event, resolve }) => {
     event.locals.space = null;
   }
   const p = event.url.pathname;
+  if (!user && tracksSource(event.request.method, p, event.request.headers.get('accept'))) recordSource(event);
   const isPublic = isPublicPath(p);
   if (!user && !isPublic) redirect(303, `/login?next=${encodeURIComponent(p + event.url.search)}`);
   if (user && (p === '/login' || p === '/signup')) redirect(303, '/campaigns');

@@ -12,6 +12,48 @@ export interface UserDoc {
   passwordHash: string;
   createdAt: Date;
   lastLoginAt?: Date;
+  /** where they came from before signing up (source.ts); absent for older accounts and the bootstrap user */
+  source?: import('./source').UserSource;
+  passwordChangedAt?: Date;
+}
+/** A blog post, written in Markdown on /admin/blog and served at /blog/{slug}. */
+export interface PostDoc {
+  _id: ObjectId;
+  slug: string;
+  title: string;
+  /** the search-result and social-card summary */
+  description: string;
+  body: string;
+  /** /media/... path of the image on cards and social previews */
+  cover?: string;
+  coverAlt?: string;
+  tags: string[];
+  /** questions answered at the end of the post, also given to search engines as FAQ data */
+  faq: { q: string; a: string }[];
+  status: 'draft' | 'published';
+  author: string;
+  publishedAt?: Date;
+  createdAt: Date;
+  updatedAt: Date;
+}
+/** An image uploaded for the blog, served at /media/{id}.{ext}. Small enough to live in one document. */
+export interface MediaDoc {
+  _id: ObjectId;
+  filename: string;
+  contentType: string;
+  size: number;
+  data: import('mongodb').Binary;
+  createdAt: Date;
+  uploadedBy: ObjectId;
+}
+/** A "forgot password" link: only the token's SHA-256 is stored; it works once, for RESET_MINUTES. */
+export interface PasswordResetDoc {
+  _id: ObjectId;
+  userId: ObjectId;
+  tokenHash: string;
+  createdAt: Date;
+  expiresAt: Date;
+  usedAt?: Date;
 }
 export interface SessionDoc {
   _id: ObjectId;

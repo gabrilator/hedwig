@@ -4,6 +4,7 @@ import { cols } from './db';
 import { hashPassword, randomToken, sha256, verifyPassword } from './crypto';
 import { envOpt, isAdminEmail } from './env';
 import type { UserDoc } from './types';
+import type { UserSource } from './source';
 
 export const SESSION_COOKIE = 'hedwig_session';
 export const SPACE_COOKIE = 'hedwig_space';
@@ -12,7 +13,7 @@ const SESSION_DAYS = 30;
 export const normalizeEmail = (e: string) => e.trim().toLowerCase();
 export const passwordOk = (p: string) => typeof p === 'string' && p.length >= 6;
 
-export async function signup(db: Db, input: { email: string; name: string; password: string }, opts: { fromServerEnv?: boolean } = {}): Promise<UserDoc> {
+export async function signup(db: Db, input: { email: string; name: string; password: string; source?: UserSource | null }, opts: { fromServerEnv?: boolean } = {}): Promise<UserDoc> {
   const c = cols(db);
   const email = normalizeEmail(input.email);
   if (!passwordOk(input.password)) throw new Error('Password must be at least 6 characters');
@@ -21,7 +22,7 @@ export async function signup(db: Db, input: { email: string; name: string; passw
   if (isAdminEmail(email) && !opts.fromServerEnv) throw new Error('This address cannot sign up here. Log in instead.');
   const existing = await c.users.findOne({ email });
   if (existing) throw new Error('There is already an account with that email. Log in instead.');
-  const doc = { _id: new ObjectId(), email, name: input.name.trim() || email.split('@')[0], passwordHash: await hashPassword(input.password), createdAt: new Date() };
+  const doc: UserDoc = { _id: new ObjectId(), email, name: input.name.trim() || email.split('@')[0], passwordHash: await hashPassword(input.password), createdAt: new Date(), ...(input.source ? { source: input.source } : {}) };
   await c.users.insertOne(doc);
   // No team is joined here: an invitation is accepted only through its emailed link (team.ts), never by address alone.
   return doc;

@@ -2,7 +2,8 @@ import { MongoClient, type Db } from 'mongodb';
 import { env } from './env';
 import type {
   AgentDoc, CampaignDoc, DailyStatDoc, DomainDoc, EmailAccountDoc, EventDoc, FeedTokenDoc, HeartbeatDoc, ImportDoc, InviteDoc,
-  JobRunDoc, LeadDoc, LlmCallDoc, MessageDoc, MigrationDoc, OAuthStateDoc, OrgDoc, SendDoc, SessionDoc, SuppressionDoc, UserDoc
+  JobRunDoc, LeadDoc, LlmCallDoc, MediaDoc, MessageDoc, MigrationDoc, OAuthStateDoc, OrgDoc, PasswordResetDoc, PostDoc, SendDoc, SessionDoc,
+  SuppressionDoc, UserDoc
 } from './types';
 
 let client: MongoClient | null = null;
@@ -43,6 +44,9 @@ export function cols(d: Db) {
     llmCalls: d.collection<LlmCallDoc>('llmCalls'),
     migrations: d.collection<MigrationDoc>('migrations'),
     feedTokens: d.collection<FeedTokenDoc>('feedTokens'),
+    passwordResets: d.collection<PasswordResetDoc>('passwordResets'),
+    posts: d.collection<PostDoc>('posts'),
+    media: d.collection<MediaDoc>('media'),
     agendaJobs: d.collection('agendaJobs')
   };
 }
@@ -110,7 +114,14 @@ export function ensureIndexes(d: Db): Promise<void> {
       c.oauthStates.createIndex({ createdAt: 1 }, { expireAfterSeconds: 60 * 15 }),
       c.feedTokens.createIndex({ tokenHash: 1 }, { unique: true }),
       c.feedTokens.createIndex({ space: 1 }, { unique: true }),
-      c.domains.createIndex({ checkedAt: 1 })
+      c.domains.createIndex({ checkedAt: 1 }),
+      c.users.createIndex({ 'source.label': 1, createdAt: -1 }, { partialFilterExpression: { source: { $exists: true } } }),
+      c.passwordResets.createIndex({ tokenHash: 1 }, { unique: true }),
+      c.passwordResets.createIndex({ userId: 1, createdAt: -1 }),
+      c.passwordResets.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 60 * 60 * 24 }),
+      c.posts.createIndex({ slug: 1 }, { unique: true }),
+      c.posts.createIndex({ status: 1, publishedAt: -1 }),
+      c.media.createIndex({ createdAt: -1 })
     ]);
   })();
   return indexesReady;

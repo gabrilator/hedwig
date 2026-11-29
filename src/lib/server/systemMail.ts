@@ -3,6 +3,7 @@ import { cols } from './db';
 import { env, envOpt, resendConfigured } from './env';
 import { providerFor } from './mail/provider';
 import { textToHtml } from './render';
+import { siteSettings } from './siteSettings';
 import type { SpaceKey } from './types';
 
 /** Where Hedwig's own emails (team invites, "someone is interested" notes to you) go out from: Resend when configured, else the space's first active mailbox. Never outreach. */
@@ -21,9 +22,10 @@ export async function systemSender(db: Db, space: SpaceKey): Promise<{ via: 'res
 export async function sendSystemMail(db: Db, space: SpaceKey, mail: { to: string; subject: string; text: string }): Promise<{ sent: boolean; via: string; error?: string }> {
   if (resendConfigured()) {
     try {
+      const replyTo = (await siteSettings(db).catch(() => null))?.replyTo;
       const res = await fetch('https://api.resend.com/emails', {
         method: 'POST', headers: { authorization: `Bearer ${env('RESEND_API_KEY')}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ from: envOpt('LOGIN_FROM') ?? 'Hedwig <onboarding@resend.dev>', to: mail.to, subject: mail.subject, text: mail.text }),
+        body: JSON.stringify({ from: envOpt('LOGIN_FROM') ?? 'Hedwig <onboarding@resend.dev>', to: mail.to, subject: mail.subject, text: mail.text, ...(replyTo ? { reply_to: replyTo } : {}) }),
         signal: AbortSignal.timeout(20_000)
       });
       if (res.ok) return { sent: true, via: 'Resend' };

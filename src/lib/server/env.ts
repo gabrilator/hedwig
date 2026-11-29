@@ -25,6 +25,19 @@ export const masterKeyProblem = (): string | null => {
 export const landingPage = () => /^(1|true|on|yes)$/i.test(envOpt('HEDWIG_LANDING') ?? '');
 /** Umami website id for visit counts on the public home page; only this instance's own setting, never in the code. */
 export const umamiWebsiteId = () => { const v = envOpt('UMAMI_WEBSITE_ID'); return v && /^[0-9a-f-]{36}$/i.test(v) ? v : null; };
+/** Where Umami's script comes from: UMAMI_SCRIPT_URL for a self-hosted Umami, else Umami's cloud. Only https (or http on localhost). */
+export const umamiScriptUrl = () => {
+  const v = envOpt('UMAMI_SCRIPT_URL');
+  if (!v) return 'https://cloud.umami.is/script.js';
+  try { const u = new URL(v); return u.protocol === 'https:' || u.hostname === 'localhost' ? u.toString() : 'https://cloud.umami.is/script.js'; } catch { return 'https://cloud.umami.is/script.js'; }
+};
+/** The Umami script tag, or '' when UMAMI_WEBSITE_ID is not set. */
+export const umamiTag = () => {
+  const id = umamiWebsiteId();
+  return id ? `<script defer src="${umamiScriptUrl().replace(/"/g, '')}" data-website-id="${id}"></script>` : '';
+};
+/** The Umami dashboard (the script's own site), for a link on /admin. */
+export const umamiDashboard = () => (umamiWebsiteId() ? new URL(umamiScriptUrl()).origin : null);
 /** Addresses that may open /admin (every account on the server). Sign-up refuses them, so the account must already exist. */
 export const adminEmails = () => (envOpt('ADMIN_EMAILS') ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 export const isAdminEmail = (email: string | null | undefined) => !!email && adminEmails().includes(email.trim().toLowerCase());

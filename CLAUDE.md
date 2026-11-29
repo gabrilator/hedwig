@@ -6,8 +6,9 @@ persona). No company, product, school or domain name is hardwired in the UI, the
 
 ## THE LAWS
 1. **Hedwig never relays mail.** Every send goes through a connected mailbox (the mailbox's own SMTP, or Microsoft Graph).
-   No SES, SendGrid, Mailgun, Postmark, Resend for outreach. Resend is only for Hedwig's own emails to its users (team
-   invites, the "someone is interested" note, the new sign-up note to admins), via `sendSystemMail`.
+   No SES, SendGrid, Mailgun, Postmark, Resend for outreach. Resend is only for Hedwig's own emails to its users (welcome,
+   password reset, team invites, the "someone is interested" note, the new sign-up note to admins), via `sendSystemMail`,
+   worded from `emailTemplates.ts` or the admin's edits on /admin/emails.
 2. **IMAP/SMTP with the mailbox password is the default path; Microsoft 365 is the one exception and connects by OAuth**
    (Microsoft killed password IMAP in 2022). Never ask for, store or log a Microsoft password. Other providers' passwords
    and every refresh token are sealed with `HEDWIG_MASTER_KEY` (AES-256-GCM).

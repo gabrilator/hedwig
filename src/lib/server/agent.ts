@@ -14,6 +14,7 @@ import { cols } from './db';
 import { classifierDailyCap, env, envOpt, jevConfigured } from './env';
 import { applyLeadStatus } from './campaigns';
 import { sendSystemMail } from './systemMail';
+import { renderSystemEmail } from './emailTemplates';
 import { AI_LABELS, type AgentDoc, type AiLabel, type CampaignDoc, type LeadDoc, type LeadStatus, type MessageDoc, type SpaceKey } from './types';
 
 export const DEFAULT_AGENT_NAME = 'Triage';
@@ -271,14 +272,12 @@ async function notifyOwner(db: Db, msg: MessageDoc, lead: LeadDoc, campaign: Cam
   const who = company ? `${company} (${lead.email})` : lead.email;
   const kind = answer.label === 'meeting' ? 'wants a meeting' : 'sounds interested';
   const link = `${(envOpt('ORIGIN') ?? '').replace(/\/$/, '')}/inbox?thread=${lead._id.toHexString()}`;
-  const text = [
-    `${who} replied to "${campaign.name}" and ${kind}.`, '',
-    'Their reply:', stripQuoted(msg.text, 800), '',
-    `Jev's odds: ${answer.reason}`, '',
-    `Open the thread: ${link}`
-  ].join('\n');
   try {
-    await sendSystemMail(db, campaign.space, { to: owner.email, subject: `${answer.label === 'meeting' ? 'Meeting' : 'Interested'}: ${company || lead.email} · ${campaign.name}`, text });
+    const mail = await renderSystemEmail(db, 'interested', {
+      label: answer.label === 'meeting' ? 'Meeting' : 'Interested', who, company: company || lead.email, campaign: campaign.name, kind,
+      reply: stripQuoted(msg.text, 800), reason: answer.reason, link
+    });
+    await sendSystemMail(db, campaign.space, { to: owner.email, ...mail });
   } catch (e: any) {
     console.error(`[agent] could not email ${owner.email} about ${lead.email}: ${e?.message ?? e}`);
   }

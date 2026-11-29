@@ -25,14 +25,21 @@ repository, build with the Dockerfile (or `npm run build` + `npm start` on Node 
 forms only work there, and Hedwig redirects every other host of yours to it) · `TRACKING_BASE_URL` (pixels and unsubscribe
 links; can equal `ORIGIN`) · `HEDWIG_MASTER_KEY` (32 random bytes in base64; needed before the first mailbox; never change
 it afterwards or every connected mailbox becomes unreadable) · `BODY_SIZE_LIMIT=25M` (large imports) · `HEDWIG_LANDING=1` (optional: a public home page at `/` for signed-out
-visitors, with sign-up and the Claude Code and Codex setup for this address; without it `/` goes to the login) · `UMAMI_WEBSITE_ID` (optional: visit counts for that home page in
-Umami) · `ADMIN_EMAILS` (optional: comma-separated addresses that may open `/admin`, every account on the server; the
-account must already exist, because sign-up refuses these addresses) ·
+visitors, with sign-up and the Claude Code and Codex setup for this address; without it `/` goes to the login) · `UMAMI_WEBSITE_ID` (optional: visit counts for the home page, the
+blog and the app in Umami; signed-in visits carry the account id, never the email) · `UMAMI_SCRIPT_URL` (optional: the
+`script.js` of your own Umami; without it, Umami's cloud) · `ADMIN_EMAILS` (optional: comma-separated addresses that may open
+`/admin`: every account and where it came from, the wording of Hedwig's own emails, and the blog; the account must already
+exist, because sign-up refuses these addresses) ·
 `BOOTSTRAP_USER_EMAIL` + `BOOTSTRAP_USER_PASSWORD` (the first user, created once) · `BOOTSTRAP_ORG_NAME` (optional) ·
 `TYPESAFE_API_KEY` (optional: Jev labels each reply meeting, interested or replied; console.typesafe.ai → API keys;
 without it replies are matched and stopped but not labelled) · `JEV_DAILY_CAP` (optional, default 300 Jev calls a day) · `MS_TENANT_ID`, `MS_CLIENT_ID`, `MS_CLIENT_SECRET` (Microsoft 365 mailboxes,
 below) · `RESEND_API_KEY` + `LOGIN_FROM` (optional: Hedwig's own emails to its users go through Resend; otherwise through the
-first connected mailbox of the workspace the email is about, for a team invitation that team's).
+first connected mailbox of the workspace the email is about, for a team invitation that team's. Someone who just signed up
+has no mailbox, so the welcome and password-reset emails only go out with Resend).
+
+The blog lives at `/blog` once an admin publishes a post on `/admin/blog`. Posts and their images are stored in MongoDB;
+`/sitemap.xml`, `/robots.txt`, `/llms.txt` and `/blog/rss.xml` list them. Where a sign-up came from is read from the link
+(`?ref=` or `utm_source`) or the referring site and shown on `/admin`.
 
 `/health` answers `{"ok":true,"db":true,"worker":{"alive":true}}` when everything runs. The Setup screen shows the worker's
 heartbeat; the Agents screen (admins only) shows Jev's calls, cap and last error.

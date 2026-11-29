@@ -21,7 +21,7 @@ export function canonicalRedirect(hostHeader: string | null | undefined, path: s
 }
 
 /** Paths open without a session: the home page, MCP and its OAuth endpoints, sign-in, team join links, tracking, unsubscribe, health, the results feed. */
-const PUBLIC = [/^\/$/, /^\/mcp$/, /^\/oauth\/(token|register|revoke)$/, /^\/\.well-known\/oauth-(authorization-server|protected-resource)(\/mcp)?$/, /^\/login$/, /^\/signup$/, /^\/join\/[A-Za-z0-9_-]+$/, /^\/t\//, /^\/u\//, /^\/health$/, /^\/favicon\.svg$/, /^\/feed\/[^/]+\/(leads|daily)\.csv$/];
+const PUBLIC = [/^\/$/, /^\/mcp$/, /^\/oauth\/(token|register|revoke)$/, /^\/\.well-known\/oauth-(authorization-server|protected-resource)(\/mcp)?$/, /^\/login$/, /^\/signup$/, /^\/forgot$/, /^\/reset\/[A-Za-z0-9_-]+$/, /^\/blog(\/[a-z0-9-]+)?$/, /^\/blog\/rss\.xml$/, /^\/media\/[a-f0-9]{24}\.[a-z]+$/, /^\/(sitemap\.xml|robots\.txt|llms\.txt)$/,/^\/join\/[A-Za-z0-9_-]+$/, /^\/t\//, /^\/u\//, /^\/health$/, /^\/favicon\.svg$/, /^\/feed\/[^/]+\/(leads|daily)\.csv$/];
 export const isPublicPath = (path: string): boolean => PUBLIC.some((re) => re.test(path));
 
 const FORM_CT = /^(application\/x-www-form-urlencoded|multipart\/form-data|text\/plain)\b/i;

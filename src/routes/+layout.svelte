@@ -22,8 +22,25 @@
   ]);
   const active = (href: string) => page.url.pathname === href || page.url.pathname.startsWith(href + '/');
 
+  // Umami (when UMAMI_WEBSITE_ID is set): page views everywhere; signed-in sessions carry the account id (never the email)
+  // so one person's path through the app reads as one; a fresh sign-up is counted once as a "signup" event.
+  function umamiReady() {
+    const u = (window as any).umami;
+    if (!u) return;
+    try { if (data.user) u.identify?.(data.user.id); } catch { /* older Umami */ }
+    if (page.url.searchParams.has('signed-up')) {
+      u.track?.('signup');
+      const clean = new URL(page.url); clean.searchParams.delete('signed-up');
+      history.replaceState(history.state, '', clean.pathname + clean.search);
+    }
+  }
+
   onMount(() => {
     readTheme();
+    if (data.umami) {
+      if ((window as any).umami) umamiReady();
+      else document.querySelector('script[data-website-id]')?.addEventListener('load', umamiReady, { once: true });
+    }
     if (data.user && !sessionStorage.getItem('hedwig-flew')) { setTimeout(() => fly(), 700); sessionStorage.setItem('hedwig-flew', '1'); }
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.matches?.('input,textarea,select,[contenteditable]') || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -35,9 +52,12 @@
   });
 </script>
 
-<svelte:head><title>Hedwig</title></svelte:head>
+<svelte:head>
+  <title>Hedwig</title>
+  {#if data.umami}<script defer src={data.umami.src} data-website-id={data.umami.id}></script>{/if}
+</svelte:head>
 
-{#if data.user}
+{#if data.user && !page.url.pathname.startsWith('/blog')}
   <div class="app">
     <aside class="side">
       <button class="logo" type="button" onclick={() => { fly(); goto('/campaigns'); }} title="Click her, she flies">

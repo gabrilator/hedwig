@@ -1,13 +1,18 @@
 <script lang="ts">
   import { ago, fmtDT, n } from '$lib/ui/format';
+  import AdminTabs from '$lib/ui/AdminTabs.svelte';
   let { data } = $props();
+  const srcMax = $derived(Math.max(1, ...data.sources.map((s) => s.n)));
+  const srcTitle = (s: any) => s ? [s.utmSource && `utm_source ${s.utmSource}`, s.utmMedium && `medium ${s.utmMedium}`, s.utmCampaign && `campaign ${s.utmCampaign}`, s.referrer && `from ${s.referrer}`, `landed on ${s.landing}`, s.firstLanding !== s.landing && `first page ${s.firstLanding}`].filter(Boolean).join(' · ') : 'signed up before sources were recorded';
   const max = $derived(Math.max(1, ...data.perDay.map((d) => d.n)));
 </script>
 <svelte:head><title>Admin · Hedwig</title></svelte:head>
 
 <div class="top">
   <div><h1 class="disp">Admin</h1><div class="sub">every account on this server · only the addresses in ADMIN_EMAILS see this page</div></div>
+  {#if data.umami}<a class="btn sm" href={data.umami} target="_blank" rel="noopener">Visits in Umami ↗</a>{/if}
 </div>
+<AdminTabs />
 
 <div class="kpis">
   <div class="kpi"><div class="lbl">Accounts</div><div class="v num">{n(data.total)}</div><div class="s">all time</div></div>
@@ -26,13 +31,28 @@
   </div>
 </div>
 
+<div class="panel" style="margin-bottom:18px">
+  <div class="hd"><h3>Where sign-ups came from</h3><span class="lbl">last 30 days · the link's utm_source or ?ref=, else the site that linked here, else direct</span></div>
+  <div class="bd">
+    {#if data.sources.length}
+      <div class="srcs">
+        {#each data.sources as s}
+          <div class="src"><span class="nm">{s.label}</span><span class="bar"><i style:width="{(s.n / srcMax) * 100}%"></i></span><span class="num">{s.n}</span><span class="mute sm">{s.loggedInAgain} came back</span></div>
+        {/each}
+      </div>
+    {:else}<p class="mute">No sign-ups in the last 30 days.</p>{/if}
+    <p class="mute sm" style="margin:10px 0 0">Tag the links you share so they show here by name: add <code>?ref=newsletter</code>, or <code>?utm_source=linkedin&amp;utm_campaign=launch</code>, to any link to this site.</p>
+  </div>
+</div>
+
 <div class="wrap cards">
   <table>
-    <thead><tr><th>Account</th><th>Joined</th><th>Last login</th><th class="rt">Mailboxes</th><th class="rt">Campaigns</th><th class="rt">Active</th><th class="rt">Sent, 30 days</th></tr></thead>
+    <thead><tr><th>Account</th><th>Came from</th><th>Joined</th><th>Last login</th><th class="rt">Mailboxes</th><th class="rt">Campaigns</th><th class="rt">Active</th><th class="rt">Sent, 30 days</th></tr></thead>
     <tbody>
       {#each data.rows as r}
         <tr>
           <td class="full nolbl"><span class="nm">{r.email}</span><span class="sm">{r.name}</span></td>
+          <td data-l="Came from" title={srcTitle(r.source)}>{#if r.source}{r.source.label}{#if r.source.utmCampaign} <span class="mute">· {r.source.utmCampaign}</span>{/if}<span class="sm">{r.source.landing}</span>{:else}<span class="mute">not recorded</span>{/if}</td>
           <td data-l="Joined" style="white-space:nowrap">{fmtDT(r.joined)}</td>
           <td data-l="Last login" class="mute" style="white-space:nowrap">{r.lastLogin ? ago(r.lastLogin) : 'never'}</td>
           <td class="rt num" data-l="Mailboxes">{r.mailboxes}</td>
@@ -41,7 +61,7 @@
           <td class="rt num" data-l="Sent, 30 days">{n(r.sent30)}</td>
         </tr>
       {:else}
-        <tr><td colspan="7" class="mute">No accounts yet.</td></tr>
+        <tr><td colspan="8" class="mute">No accounts yet.</td></tr>
       {/each}
     </tbody>
   </table>
@@ -53,4 +73,12 @@
   .signbars i { flex: 1; background: var(--blue); }
   .signbars i.zero { background: var(--line); }
   .signaxis { display: flex; justify-content: space-between; margin-top: 6px; }
+  .srcs { display: grid; gap: 8px; }
+  .src { display: grid; grid-template-columns: minmax(120px, 220px) 1fr 40px 90px; gap: 12px; align-items: center; }
+  .src .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .src .bar { height: 12px; background: var(--line); }
+  .src .bar i { display: block; height: 100%; background: var(--blue); }
+  .src .num { text-align: right; }
+  .sm { font-size: 12px; }
+  td .sm { display: block; color: var(--mute); }
 </style>

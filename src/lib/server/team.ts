@@ -15,6 +15,7 @@ import { cols } from './db';
 import { randomToken, sha256 } from './crypto';
 import { orgSpace } from './scope';
 import { sendSystemMail } from './systemMail';
+import { renderSystemEmail } from './emailTemplates';
 import { OperationError } from './operations';
 import { isEmail } from './render';
 import type { InviteDoc, OrgDoc, UserDoc } from './types';
@@ -55,15 +56,8 @@ export async function inviteToOrg(db: Db, input: { orgId: ObjectId; inviter: Pic
   );
   const who = input.inviter.name || input.inviter.email;
   const link = `${input.origin.replace(/\/$/, '')}/join/${token}`;
-  const mailed = await sendSystemMail(db, orgSpace(org._id), {
-    to: email,
-    subject: `${who} invited you to ${org.name} on Hedwig`,
-    text: [
-      `${who} (${input.inviter.email}) invited you to join "${org.name}" on Hedwig.`, '',
-      `Open this link to join. You sign in, or create your account, with ${email}:`, link, '',
-      `The link works once and expires in ${INVITE_DAYS} days. If you did not expect this, ignore it: nothing happens until the link is opened.`
-    ].join('\n')
-  });
+  const mail = await renderSystemEmail(db, 'invite', { inviter: who, inviterEmail: input.inviter.email, team: org.name, email, link, days: INVITE_DAYS });
+  const mailed = await sendSystemMail(db, orgSpace(org._id), { to: email, ...mail });
   return { email, org: org.name, emailed: mailed.sent, via: mailed.via, error: mailed.error, expiresAt };
 }
 
