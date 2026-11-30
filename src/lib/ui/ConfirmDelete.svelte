@@ -1,11 +1,17 @@
 <script lang="ts">
+  let { title = 'Delete from Inbox?', confirmLabel = 'Delete from Inbox' }: { title?: string; confirmLabel?: string } = $props();
   let dialog: HTMLDialogElement;
   let message = $state('');
+  let heading = $state('');
+  let button = $state('');
   let answer: ((confirmed: boolean) => void) | undefined;
 
-  export function ask(text: string): Promise<boolean> {
+  /** Opens the dialog; resolves true only when the person presses the red button. */
+  export function ask(text: string, opts: { title?: string; confirmLabel?: string } = {}): Promise<boolean> {
     answer?.(false);
     message = text;
+    heading = opts.title ?? title;
+    button = opts.confirmLabel ?? confirmLabel;
     return new Promise(resolve => {
       answer = resolve;
       dialog.showModal();
@@ -21,11 +27,11 @@
 </script>
 
 <dialog bind:this={dialog} aria-labelledby="delete-title" aria-describedby="delete-description" oncancel={(event) => { event.preventDefault(); finish(false); }} onclose={() => { answer?.(false); answer = undefined; }}>
-  <h2 id="delete-title">Delete from Inbox?</h2>
+  <h2 id="delete-title">{heading}</h2>
   <p id="delete-description">{message}</p>
   <div class="acts">
     <button class="btn ghost" type="button" onclick={() => finish(false)}>Cancel</button>
-    <button class="btn red" type="button" onclick={() => finish(true)}>Delete from Inbox</button>
+    <button class="btn red" type="button" onclick={() => finish(true)}>{button}</button>
   </div>
 </dialog>
 

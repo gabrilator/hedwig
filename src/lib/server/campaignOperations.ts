@@ -126,6 +126,20 @@ export async function pauseCampaign(db: Db, actor: Actor, id: string) {
     return { id, status: 'paused', safeToEdit: inFlight === 0, inFlight };
   }, true);
 }
+/** Deletes a campaign with its leads, sends, messages, events, stats and imports. A running campaign is paused first;
+ * if an email is still in flight after that, nothing is deleted and the caller is told to try again. */
+export async function deleteCampaign(db: Db, actor: Actor, id: string, opts: { confirmName?: string } = {}) {
+  const campaign = await campaignFor(db, actor, id);
+  if (opts.confirmName !== undefined && campaign.name !== opts.confirmName) throw new OperationError('invalid_input', 'confirmName must match the campaign name.');
+  if (campaign.status === 'active') await pauseCampaign(db, actor, id);
+  return withCampaignEdit(db, campaign._id, async fresh => {
+    const c = cols(db);
+    if (await c.messages.findOne({ campaignId: fresh._id, space: actor.space, status: 'sending' })) throw new OperationError('send_in_flight', 'An email from this campaign is being sent right now. Try again in a minute.');
+    for (const collection of [c.sends, c.leads, c.messages, c.events, c.dailyStats, c.imports]) await collection.deleteMany({ campaignId: fresh._id });
+    await c.campaigns.deleteOne({ _id: fresh._id, space: actor.space });
+    return { deleted: true, campaignId: id, name: fresh.name };
+  });
+}
 export async function startCampaign(db: Db, actor: Actor, id: string) {
   const campaign = await campaignFor(db, actor, id);
   return withCampaignEdit(db, campaign._id, async fresh => {

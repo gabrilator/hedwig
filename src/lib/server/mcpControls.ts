@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { cols } from './db';
 import { campaignFor, objectId, OperationError, withCampaignEdit, withWorkspaceEdit, type Actor } from './operations';
 import { duplicateCampaign, applyLeadStatus, LEAD_STATUSES, SENDABLE } from './campaigns';
-import { resolveCampaignConflict } from './campaignOperations';
+import { deleteCampaign, resolveCampaignConflict } from './campaignOperations';
 import { previewCampaign, testCampaign, MCP_WORKFLOW } from './mcpWorkflow';
 import { providerFor } from './mail/provider';
 import { enqueue } from './jobs';
@@ -53,13 +53,9 @@ export function registerControls(db: Db, actor: Actor, register: RegisterTool) {
   register('campaign_clone', 'Copy campaign settings into a new draft, without leads or sending history.', 'campaigns:write', { requestId, campaignId: id }, true, async a => ({ id: await duplicateCampaign(db, await campaignFor(db, actor, a.campaignId), actor.userId), status: 'draft' }));
   register('campaign_delete', 'Delete a stopped campaign and its leads, messages and statistics. Requires its exact name. Pause and settle sends first.', 'campaigns:write', { requestId, campaignId: id, confirmName: z.string() }, true, async a => {
     const campaign = await campaignFor(db, actor, a.campaignId);
-    return withCampaignEdit(db, campaign._id, async fresh => {
-      if (fresh.name !== a.confirmName) throw new OperationError('invalid_input', 'confirmName must match the campaign name.');
-      if (await c.messages.findOne({ campaignId: fresh._id, space: actor.space, status: 'sending' })) throw new OperationError('send_in_flight', 'Wait for tests and replies to finish.');
-      for (const collection of [c.sends, c.leads, c.messages, c.events, c.dailyStats, c.imports]) await collection.deleteMany({ campaignId: fresh._id });
-      await c.campaigns.deleteOne({ _id: fresh._id, space: actor.space });
-      return { deleted: true, campaignId: a.campaignId };
-    });
+    if (campaign.status === 'active') throw new OperationError('campaign_busy', 'Pause the campaign first, or wait for the current change to finish.');
+    const { deleted, campaignId } = await deleteCampaign(db, actor, a.campaignId, { confirmName: a.confirmName });
+    return { deleted, campaignId };
   });
   register('campaign_resolve_conflict', 'Remove a contact here or keep it here and pause its outreach in other active campaigns. Does not start this campaign.', 'campaigns:write', { requestId, campaignId: id, leadId: id, choice: z.enum(['remove', 'keep']) }, true, async a => ({ result: await resolveCampaignConflict(db, actor, a.campaignId, a.leadId, a.choice) }));
   register('lead_update', 'Apply user-requested status, curious flag, or variable corrections. Variables can replace imported/manual values; automatic enrichment should use campaign_enrich_leads. Pause before variable changes or requeueing.', 'campaigns:write', { requestId, leadId: id, status: z.enum(LEAD_STATUSES as [string, ...string[]]).optional(), curious: z.boolean().optional(), vars: z.record(key, z.string().max(10000)).refine(v => Object.keys(v).length <= 100).optional() }, true, async a => {

@@ -4,8 +4,26 @@
   import TimezoneSelect from '$lib/ui/TimezoneSelect.svelte';
   import { fmtTime, n, pctInt } from '$lib/ui/format';
   let { data, form } = $props();
+  import ConfirmDelete from '$lib/ui/ConfirmDelete.svelte';
   let creating = $state(false);
+  let confirmer: ConfirmDelete;
+  let deleteForm: HTMLFormElement;
+  let deleteId = $state('');
+  let deleting = $state('');
+
+  async function remove(cp: { id: string; name: string; status: string; leads: number; sent: number }) {
+    const parts = [`Its ${n(cp.leads)} lead${cp.leads === 1 ? '' : 's'} and the numbers for its ${n(cp.sent)} sent email${cp.sent === 1 ? '' : 's'} go with it.`];
+    if (cp.status === 'active') parts.unshift('It is running, so Hedwig pauses it first.');
+    parts.push('Emails already sent stay in your mailbox. This cannot be undone.');
+    if (!(await confirmer.ask(parts.join(' '), { title: `Delete "${cp.name}"?`, confirmLabel: 'Delete campaign' }))) return;
+    deleteId = cp.id; deleting = cp.id;
+    await Promise.resolve();
+    deleteForm.requestSubmit();
+  }
 </script>
+
+<ConfirmDelete bind:this={confirmer} />
+<form bind:this={deleteForm} method="POST" action="?/delete" hidden use:enhance={() => async ({ update }) => { await update(); deleting = ''; }}><input type="hidden" name="id" value={deleteId} /></form>
 <svelte:head><title>Campaigns · Hedwig</title></svelte:head>
 
 <div class="top">
@@ -24,6 +42,9 @@
     {#if form?.error}<div class="bd"><div class="flash err">{form.error}</div></div>{/if}
   </form>
 {/if}
+
+{#if form?.deleted}<div class="flash ok" role="status">Deleted "{form.deleted}".</div>{/if}
+{#if form?.deleteError}<div class="flash err" role="alert">Not deleted. {form.deleteError}</div>{/if}
 
 <div class="ticker">
   <span>last 24 h <b>{data.ticker.sent24}</b> sent · <b>{data.ticker.opens24}</b> opens · <b>{data.ticker.replies24}</b> replies</span>
@@ -49,10 +70,15 @@
             <td class="rt num" data-l="Replied"><b>{cp.replies}</b> <span class="mute">· {pctInt(cp.replies, cp.contacted)}</span></td>
             <td class="rt num" data-l="Opps"><span class="y">{cp.opps}</span></td>
             <td data-l="Mailboxes">{#each cp.accounts as a}<span class="chip">{a}</span> {/each}{#if !cp.accounts.length}<span class="chip add">none yet</span>{/if}</td>
-            <td class="rt nolbl"><form method="POST" action="?/duplicate" use:enhance><input type="hidden" name="id" value={cp.id} /><button class="btn sm ghost" type="submit" onclick={(e) => e.stopPropagation()} title="A new draft with the same steps, schedule, mailboxes and options. No leads.">Duplicate</button></form></td>
+            <td class="rt nolbl"><div class="rowacts"><form method="POST" action="?/duplicate" use:enhance><input type="hidden" name="id" value={cp.id} /><button class="btn sm ghost" type="submit" onclick={(e) => e.stopPropagation()} title="A new draft with the same steps, schedule, mailboxes and options. No leads.">Duplicate</button></form><button class="btn sm ghost del" type="button" disabled={deleting === cp.id} onclick={(e) => { e.stopPropagation(); remove(cp); }} title="Delete this campaign, its leads and its numbers">{deleting === cp.id ? 'Deleting…' : 'Delete'}</button></div></td>
           </tr>
         {/each}
       </tbody>
     </table>
   </div>
 {/if}
+
+<style>
+  .rowacts { display:flex;gap:6px;justify-content:flex-end; }
+  .rowacts .del:hover { border-color:var(--red);color:var(--red); }
+</style>

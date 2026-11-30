@@ -8,6 +8,8 @@ import { groupedTotals } from '$lib/server/stats';
 import { windowFor } from '$lib/server/planner';
 import { isTimezone, timezoneOptions } from '$lib/server/timezones';
 import { ensureDefaultAgent } from '$lib/server/agent';
+import { deleteCampaign } from '$lib/server/campaignOperations';
+import { OperationError } from '$lib/server/operations';
 
 export const load: PageServerLoad = async ({ locals }) => {
   const c = ctx(locals);
@@ -77,5 +79,12 @@ export const actions: Actions = {
     const campaign = await ownedCampaign(db, c, str(await request.formData(), 'id'));
     const id = await duplicateCampaign(db, campaign, c.user._id);
     redirect(303, `/campaigns/${id.toHexString()}/leads`);
+  },
+  /** Pauses it if it is running, then removes it with its leads and stats. Sent emails stay in the mailbox. */
+  delete: async ({ request, locals }) => {
+    const c = ctx(locals); const db = await getDb();
+    const campaign = await ownedCampaign(db, c, str(await request.formData(), 'id'));
+    try { return { deleted: (await deleteCampaign(db, { userId: c.user._id, space: campaign.space }, campaign._id.toHexString())).name }; }
+    catch (e) { if (e instanceof OperationError) return fail(409, { deleteError: `${campaign.name}: ${e.message}` }); throw e; }
   }
 };

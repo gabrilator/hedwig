@@ -3,10 +3,20 @@
   import { invalidateAll } from '$app/navigation';
   import { toast } from '$lib/ui/motion.svelte';
   import Toggle from '$lib/ui/Toggle.svelte';
+  import ConfirmDelete from '$lib/ui/ConfirmDelete.svelte';
   let { data, form } = $props();
+  let confirmer: ConfirmDelete;
+  async function confirmDelete(e: SubmitEvent) {
+    e.preventDefault();
+    const formEl = e.currentTarget as HTMLFormElement;
+    const running = cp.status === 'active' ? 'It is running, so Hedwig pauses it first. ' : '';
+    const ok = await confirmer.ask(`${running}Its ${data.counts.total} lead${data.counts.total === 1 ? '' : 's'}, statistics and booked sends go with it. Emails already sent stay in your mailbox. This cannot be undone.`, { title: `Delete "${cp.name}"?`, confirmLabel: 'Delete campaign' });
+    if (ok) formEl.submit();
+  }
   const cp = $derived(data.campaign);
   $effect(() => { if (form?.saved) { toast('Options saved'); invalidateAll(); } });
 </script>
+<ConfirmDelete bind:this={confirmer} />
 {#if form?.error}<div class="flash err" role="alert">{form.error}</div>{/if}
 {#if form?.resolved}<div class="flash ok" role="status">{form.resolved}</div>{/if}
 {#if data.conflicts}
@@ -58,5 +68,5 @@
       <form method="POST" action="?/clone"><button class="btn ghost" title="A new draft with the same steps, schedule, mailboxes and options. No leads.">Duplicate</button></form>
     </div>
   </div>
-  <div class="opt"><div><div class="t r">Delete campaign</div><div class="d">Leads, stats and booked sends go with it. Sent emails stay in your mailbox.</div></div><div class="ctl"><form method="POST" action="?/delete" onsubmit={(e) => { if (!confirm(`Delete "${cp.name}" and its ${data.counts.total} leads?`)) e.preventDefault(); }}><button class="btn sm ghost">Delete…</button></form></div></div>
+  <div class="opt"><div><div class="t r">Delete campaign</div><div class="d">Leads, stats and booked sends go with it. Sent emails stay in your mailbox.</div></div><div class="ctl"><form method="POST" action="?/delete" onsubmit={confirmDelete}><button class="btn sm ghost">Delete…</button></form></div></div>
 </div>

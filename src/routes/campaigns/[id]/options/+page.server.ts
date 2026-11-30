@@ -1,4 +1,4 @@
-import { pauseCampaign, startCampaign, readiness, resolveCampaignConflict } from '$lib/server/campaignOperations';
+import { deleteCampaign, pauseCampaign, startCampaign, readiness, resolveCampaignConflict } from '$lib/server/campaignOperations';
 import { OperationError } from '$lib/server/operations';
 import { guardCampaignActions } from '$lib/server/webCampaignActions';
 import { fail, redirect } from '@sveltejs/kit';
@@ -74,16 +74,13 @@ const rawActions: Actions = {
     redirect(303, `/campaigns/${id.toHexString()}/leads`);
   },
   delete: async ({ locals, params }) => {
-    const c = ctx(locals); const db = await getDb(); const col = cols(db);
+    const c = ctx(locals); const db = await getDb();
     const campaign = await ownedCampaign(db, c, params.id);
-    await col.sends.deleteMany({ campaignId: campaign._id });
-    await col.leads.deleteMany({ campaignId: campaign._id });
-    await col.messages.deleteMany({ campaignId: campaign._id });
-    await col.events.deleteMany({ campaignId: campaign._id });
-    await col.dailyStats.deleteMany({ campaignId: campaign._id });
-    await col.campaigns.deleteOne({ _id: campaign._id });
+    // deleteCampaign takes the campaign lock itself (and pauses a running campaign), so it stays out of the guard list.
+    try { await deleteCampaign(db, { userId: c.user._id, space: campaign.space }, params.id); }
+    catch (e) { if (e instanceof OperationError) return fail(409, { error: e.message }); throw e; }
     redirect(303, '/campaigns');
   }
 };
 
-export const actions = guardCampaignActions(rawActions, ["save", "delete"]);
+export const actions = guardCampaignActions(rawActions, ["save"]);
