@@ -51,6 +51,30 @@
 </div>
 
 <div class="panel" style="margin-bottom:18px">
+  <div class="hd"><h3>Slow page changes, last 24 hours</h3><span class="lbl">over 2 s, as each person's browser timed it</span></div>
+  {#if data.slowNavs.length}
+    <div class="wrap cards">
+      <table>
+        <thead><tr><th>When</th><th>Page</th><th class="rt">Total</th><th class="rt" title="The browser held the request before sending it: a busy or dead connection, or an extension">In the browser</th><th class="rt" title="The server's own work on the page">Server</th><th class="rt" title="Time on the wire, both ways">Network</th><th>Mostly</th></tr></thead>
+        <tbody>
+          {#each data.slowNavs as s, i (i)}
+            <tr>
+              <td data-l="When" style="white-space:nowrap">{ago(s.at)}<span class="sm">{s.who}</span></td>
+              <td data-l="Page"><code>{s.path}</code><span class="sm">{s.protocol ?? ''}{s.idleSec != null ? ` · idle ${s.idleSec} s before` : ''}{s.hiddenBefore ? ' · tab was in the background' : ''}{s.online ? '' : ' · offline'}</span></td>
+              <td class="rt num" data-l="Total">{secs(s.total)}</td>
+              <td class="rt num" data-l="In the browser">{s.queue != null ? secs(s.queue) : '–'}</td>
+              <td class="rt num" data-l="Server">{s.app != null ? secs(s.app) : '–'}</td>
+              <td class="rt num" data-l="Network">{s.server != null ? secs(Math.max(0, s.server - (s.app ?? 0)) + (s.download ?? 0)) : '–'}</td>
+              <td data-l="Mostly">{s.cause}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+  {:else}<div class="bd"><p class="mute" style="margin:0">None. Every page change took under 2 s.</p></div>{/if}
+</div>
+
+<div class="panel" style="margin-bottom:18px">
   <div class="hd"><h3>Locks</h3><span class="lbl">a change holds one for milliseconds; after 10 min the next change takes it over</span></div>
   <div class="bd">
     {#if data.locks.length}
@@ -72,14 +96,14 @@
     {#if data.mailboxes.length}
       <div class="wrap cards">
         <table>
-          <thead><tr><th>Mailbox</th><th class="rt">Rounds failed</th><th>Failing since</th><th>Last good read</th></tr></thead>
+          <thead><tr><th>Mailbox</th><th class="rt">Rounds failed</th><th>Failing since</th><th>Last tried</th></tr></thead>
           <tbody>
             {#each data.mailboxes as m (m.address)}
               <tr>
                 <td class="full nolbl"><span class="nm">{m.address}</span><span class="sm">{m.status}{m.error ? ` · ${m.error}` : ''}</span></td>
                 <td class="rt num" data-l="Rounds failed">{m.failures}</td>
                 <td data-l="Failing since" style="white-space:nowrap">{m.failingSince ? ago(m.failingSince) : ''}</td>
-                <td data-l="Last good read" class="mute" style="white-space:nowrap">{m.lastSyncAt ? ago(m.lastSyncAt) : 'never'}</td>
+                <td data-l="Last tried" class="mute" style="white-space:nowrap">{m.lastSyncAt ? ago(m.lastSyncAt) : 'never'}</td>
               </tr>
             {/each}
           </tbody>

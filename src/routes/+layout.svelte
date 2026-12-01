@@ -1,7 +1,8 @@
 <script lang="ts">
   import '../app.css';
   import { page } from '$app/state';
-  import { goto } from '$app/navigation';
+  import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
+  import { navEnd, navStart } from '$lib/ui/slowNav';
   import { onMount } from 'svelte';
   import Owl from '$lib/ui/Owl.svelte';
   import Flight from '$lib/ui/Flight.svelte';
@@ -9,6 +10,9 @@
   import { readTheme, theme, toggleTheme } from '$lib/ui/theme.svelte';
 
   let { children, data } = $props();
+  // A page change slower than 2 s is reported with where the time went (lib/ui/slowNav.ts, listed on /admin/system).
+  beforeNavigate((n) => { if (data.user && n.type !== 'leave' && n.to?.url.origin === location.origin) navStart(); });
+  afterNavigate((n) => { if (data.user && n.type !== 'enter') navEnd(n.to?.url.pathname ?? location.pathname); });
   // Agents are for admins (ADMIN_EMAILS) only, and come last.
   const nav = $derived([
     { href: '/campaigns', label: 'Campaigns', k: '1' },

@@ -10,7 +10,8 @@ export const load: PageServerLoad = async ({ locals, params }) => {
   const [space, agent, recent] = await Promise.all([
     ensureDefaultAgent(db, campaign.space, campaign.ownerUserId),
     effectiveAgent(db, campaign),
-    col.messages.find({ campaignId: campaign._id, 'ai.label': { $exists: true } }, { sort: { at: -1 }, limit: 10, projection: { leadId: 1, from: 1, subject: 1, at: 1, ai: 1 } }).toArray()
+    // named index: left to choose, the planner walks every message of the campaign by date to find the few labelled ones
+    col.messages.find({ campaignId: campaign._id, 'ai.label': { $exists: true } }, { sort: { at: -1 }, limit: 10, projection: { leadId: 1, from: 1, subject: 1, at: 1, ai: 1 }, hint: { campaignId: 1, 'ai.label': 1, at: -1 } }).toArray()
   ]);
   return {
     on: !campaign.agentOff, spaceAgent: { name: space.name, active: space.active },

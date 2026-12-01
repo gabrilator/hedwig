@@ -75,6 +75,8 @@ export function ensureIndexes(d: Db): Promise<void> {
       c.sessions.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
       c.orgs.createIndex({ 'members.userId': 1 }),
       c.invites.createIndex({ email: 1, orgId: 1 }, { unique: true }),
+      c.invites.createIndex({ orgId: 1 }), // Team: a team's open invitations
+      c.campaigns.createIndex({ editLock: 1 }, { partialFilterExpression: { editLock: { $exists: true } } }), // System tab: locks held
       c.invites.createIndex({ tokenHash: 1 }, { unique: true, partialFilterExpression: { tokenHash: { $exists: true } } }),
       d.collection('oauthGrants').createIndex({ userId: 1, createdAt: -1 }),
       c.emailAccounts.createIndex({ space: 1 }),
@@ -82,6 +84,8 @@ export function ensureIndexes(d: Db): Promise<void> {
       c.campaigns.createIndex({ space: 1, status: 1 }),
       c.leads.createIndex({ campaignId: 1, email: 1 }, { unique: true }),
       c.leads.createIndex({ campaignId: 1, status: 1 }),
+      c.leads.createIndex({ space: 1, status: 1 }), // Analytics: leads by status, counted from the index alone
+      c.leads.createIndex({ campaignId: 1, curious: 1 }, { partialFilterExpression: { curious: { $exists: true } } }), // Leads tab: the Curious count
       c.leads.createIndex({ space: 1, email: 1 }),
       c.leads.createIndex({ campaignId: 1, nextDueAt: 1 }),
       c.leads.createIndex({ campaignId: 1, lastEventAt: -1, createdAt: -1 }), // the Leads tab's order, without sorting every lead in memory
@@ -99,6 +103,9 @@ export function ensureIndexes(d: Db): Promise<void> {
       c.messages.createIndex({ internetMessageId: 1 }, { sparse: true }),
       c.messages.createIndex({ conversationId: 1 }, { sparse: true }),
       c.messages.createIndex({ campaignId: 1, at: -1 }),
+      c.messages.createIndex({ space: 1, direction: 1, at: 1 }), // Analytics: replies, bounces, out-of-office by kind (was a full scan)
+      c.messages.createIndex({ campaignId: 1, kind: 1, at: -1 }), // Sequence tab: the last test sends (read every message of the campaign)
+      c.messages.createIndex({ campaignId: 1, 'ai.label': 1, at: -1 }), // Agent tab: the last labelled replies
       c.messages.createIndex({ 'ai.status': 1, at: 1 }, { partialFilterExpression: { 'ai.status': { $exists: true } } }),
       c.messages.createIndex({ nonce: 1 }, { unique: true, sparse: true }),
       c.llmCalls.createIndex({ at: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 90 }),
@@ -125,6 +132,7 @@ export function ensureIndexes(d: Db): Promise<void> {
       c.passwordResets.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 60 * 60 * 24 }),
       c.posts.createIndex({ slug: 1 }, { unique: true }),
       c.announcements.createIndex({ createdAt: -1 }),
+      d.collection('slowNavs').createIndex({ at: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 7 }), // slow page changes, /admin/system
       c.announcementSends.createIndex({ announcementId: 1, status: 1 }),
       c.posts.createIndex({ status: 1, publishedAt: -1 }),
       c.media.createIndex({ createdAt: -1 })

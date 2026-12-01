@@ -60,5 +60,7 @@ export const handle: Handle = async ({ event, resolve }) => {
   const res = await resolve(event);
   const ms = Math.round(performance.now() - started);
   if (ms > SLOW_MS) console.warn(`[slow] ${event.request.method} ${p} ${ms} ms`);
+  // The browser reads this as the server's own time, apart from the network (lib/ui/slowNav.ts).
+  try { res.headers.set('server-timing', `app;dur=${ms}`); } catch { /* a response with fixed headers (a redirect) */ }
   return res;
 };

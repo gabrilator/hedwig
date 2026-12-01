@@ -31,15 +31,23 @@ export const load: PageServerLoad = async ({ locals, url }) => {
   if (campaignId && ObjectId.isValid(campaignId)) filter.campaignId = new ObjectId(campaignId);
   if (q) filter.$or = [{ email: rx(q) }, { 'vars.companyName': rx(q) }, { 'vars.company': rx(q) }, { 'lastInbound.subject': rx(q) }];
 
-  const [total, threads, byStatus, byCampaign, byLabel, unread, campaigns] = await Promise.all([
+  const [total, threads, [facets], unread, campaigns] = await Promise.all([
     col.leads.countDocuments(filter),
     col.leads.find(filter, { sort: { lastInboundAt: -1 }, skip: (page - 1) * PAGE, limit: PAGE, projection: { email: 1, vars: 1, campaignId: 1, status: 1, ai: 1, lastInbound: 1, lastInboundAt: 1, inboundUnread: 1 } }).toArray(),
-    col.leads.aggregate<{ _id: string; n: number }>([{ $match: base }, { $group: { _id: '$status', n: { $sum: 1 } } }]).toArray(),
-    col.leads.aggregate<{ _id: ObjectId; n: number }>([{ $match: base }, { $group: { _id: '$campaignId', n: { $sum: 1 } } }]).toArray(),
-    col.leads.aggregate<{ _id: string; n: number }>([{ $match: { ...base, 'ai.label': { $exists: true } } }, { $group: { _id: '$ai.label', n: { $sum: 1 } } }]).toArray(),
+    // the side counts in one pass over the workspace's threads (it was three), reading only these fields
+    col.leads.aggregate<{ byStatus: { _id: string; n: number }[]; byCampaign: { _id: ObjectId; n: number }[]; byLabel: { _id: string; n: number }[] }>([
+      { $match: base },
+      { $project: { status: 1, campaignId: 1, 'ai.label': 1 } },
+      { $facet: {
+        byStatus: [{ $group: { _id: '$status', n: { $sum: 1 } } }],
+        byCampaign: [{ $group: { _id: '$campaignId', n: { $sum: 1 } } }],
+        byLabel: [{ $match: { 'ai.label': { $exists: true } } }, { $group: { _id: '$ai.label', n: { $sum: 1 } } }]
+      } }
+    ]).toArray(),
     col.leads.countDocuments({ space: c.space.key, inboundUnread: true }),
     col.campaigns.find({ space: c.space.key }, { projection: { name: 1, status: 1 }, sort: { createdAt: -1 } }).toArray()
   ]);
+  const { byStatus, byCampaign, byLabel } = facets;
   const cpName = new Map(campaigns.map((x) => [x._id.toHexString(), x.name]));
   const counts = {
     all: byStatus.reduce((s, r) => s + r.n, 0), unread,
@@ -60,7 +68,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
       const bySend = new Map(sends.map((s) => [s._id.toHexString(), s]));
       const mailbox = await replyMailbox(db, lead, campaign?.accountIds ?? []);
       const agent = campaign ? await effectiveAgent(db, campaign) : null;
-      await markThreadRead(db, lead._id);
+      // Not marked read here: a load also runs when the pointer passes over a link, and that is not opening the thread.
+      // The page marks it (the `read` action) once it actually shows it.
       const lastReply = [...messages].reverse().find((m) => m.direction === 'in' && m.kind === 'reply');
       thread = {
         lead: plain(lead), campaign: campaign ? { id: campaign._id.toHexString(), name: campaign.name, status: campaign.status } : null,
@@ -102,6 +111,16 @@ async function ownedLead(db: Awaited<ReturnType<typeof getDb>>, c: Ctx, id: stri
 }
 
 export const actions: Actions = {
+  /** The thread is on screen: it is read. Sent by the page itself, once per unread thread it shows. */
+  read: async ({ request, locals }) => {
+    const c = ctx(locals); const db = await getDb();
+    const id = str(await request.formData(), 'id');
+    if (!ObjectId.isValid(id)) return fail(400, { error: 'Unknown thread.' });
+    const lead = await cols(db).leads.findOne({ _id: new ObjectId(id), space: { $in: c.spaceKeys } }, { projection: { _id: 1 } });
+    if (!lead) return fail(404, { error: 'Unknown thread.' });
+    await markThreadRead(db, lead._id);
+    return { read: id };
+  },
   status: async ({ request, locals }) => {
     const c = ctx(locals); const db = await getDb(); const fd = await request.formData();
     const status = str(fd, 'status') as LeadStatus;

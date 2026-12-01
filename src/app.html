@@ -10,7 +10,9 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=IBM+Plex+Mono:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Sans:wght@400;500;600&display=swap" />
     %sveltekit.head%
   </head>
-  <body data-sveltekit-preload-data="hover">
+  <!-- A page's data loads when a link is pressed (tap), never when the pointer only passes over it: every hover used to
+       run that page's full server load, and the Inbox's marked threads read. Code still preloads on hover (static files). -->
+  <body data-sveltekit-preload-data="tap" data-sveltekit-preload-code="hover">
     <div style="display: contents">%sveltekit.body%</div>
   </body>
 </html>

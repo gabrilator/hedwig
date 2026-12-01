@@ -11,6 +11,16 @@
   let { data, form } = $props();
   const link = (patch: Record<string, string | null>) => { const u = new URL(page.url); for (const [k, v] of Object.entries(patch)) { if (v === null || v === '') u.searchParams.delete(k); else u.searchParams.set(k, v); } return u.pathname + u.search; };
   const t = $derived(data.thread);
+  // An unread thread on screen is read: told to the server once, then the counts and the badge refresh.
+  // (Not in the page load: that also runs when the pointer only passes over a thread's link.)
+  let markedRead = '';
+  $effect(() => {
+    const lead = t?.lead;
+    if (!lead?.inboundUnread || markedRead === lead._id) return;
+    markedRead = lead._id;
+    const fd = new FormData(); fd.set('id', lead._id);
+    fetch('?/read', { method: 'POST', body: fd, headers: { 'x-sveltekit-action': 'true' } }).then((r) => { if (r.ok) invalidateAll(); }).catch(() => { markedRead = ''; });
+  });
   let body = $state('');
   let nonce = $state('');
   let busy = $state('');

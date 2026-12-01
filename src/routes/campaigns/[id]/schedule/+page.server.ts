@@ -13,7 +13,8 @@ export const load: PageServerLoad = async ({ locals, params }) => {
   let w: any = null, next: Date | null = null, tzError = '';
   try { w = windowFor(campaign.schedule, now); next = nextOpen(campaign.schedule, now); } catch (e: any) { tzError = e.message; }
   const dayStart = w?.dayStart ?? new Date(now.getTime() - 12 * 3600e3), dayEnd = w?.dayEnd ?? new Date(now.getTime() + 12 * 3600e3);
-  const sends = await col.sends.find({ campaignId: campaign._id, dueAt: { $gte: dayStart, $lte: dayEnd } }, { sort: { dueAt: 1 } }).toArray();
+  // today's plan: bounded by the daily limit in practice, and by this cap whatever happens; only what the list shows
+  const sends = await col.sends.find({ campaignId: campaign._id, dueAt: { $gte: dayStart, $lte: dayEnd } }, { sort: { dueAt: 1 }, limit: 500, projection: { dueAt: 1, status: 1, stepIndex: 1, leadId: 1, accountId: 1 } }).toArray();
   const leadIds = sends.map((s) => s.leadId);
   const [leads, accounts] = await Promise.all([
     col.leads.find({ _id: { $in: leadIds } }, { projection: { email: 1, vars: 1 } }).toArray(),

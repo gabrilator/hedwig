@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ObjectId, type Db } from 'mongodb';
 import { closeDb, cols, ensureIndexes, getDb } from '../../src/lib/server/db';
 import { LOCK_LEASE_MS, takeWorkspaceLock, withCampaignEdit, withWorkspaceEdit } from '../../src/lib/server/operations';
-import { releaseLock, systemOverview } from '../../src/lib/server/system';
+import { recordSlowNav, releaseLock, systemOverview } from '../../src/lib/server/system';
 
 let db: Db;
 beforeAll(async () => { db = await getDb(); await ensureIndexes(db); });
@@ -66,6 +66,20 @@ describe('workspace and campaign locks', () => {
     expect(o.locks.find((l) => l.id === s)?.stale).toBe(true);
     expect(await releaseLock(db, 'workspace', s)).toBe(true);
     expect(await locks().findOne({ _id: s as any })).toBeNull();
+  });
+
+  it('a slow page change a browser reports is kept with clamped numbers and listed with its cause; junk is refused', async () => {
+    const userId = new ObjectId();
+    const path = `/campaigns-${Date.now()}`;
+    expect(await recordSlowNav(db, userId, { path, total: 20400, queue: 20000, server: 300, app: 120, download: 10, protocol: 'h2', idleSec: 900, hiddenBefore: true, extra: 'ignored' })).toBe(true);
+    expect(await recordSlowNav(db, userId, { path: 'https://elsewhere.example.com/', total: 5000 })).toBe(false);
+    expect(await recordSlowNav(db, userId, { path: '/x', total: 'slow' })).toBe(false);
+    expect(await recordSlowNav(db, userId, 'not an object')).toBe(false);
+    const saved = await db.collection('slowNavs').findOne({ path });
+    expect(saved).toMatchObject({ total: 20400, queue: 20000, app: 120, hiddenBefore: true });
+    expect(saved).not.toHaveProperty('extra');
+    const row = (await systemOverview(db)).slowNavs.find((s) => s.path === path);
+    expect(row).toMatchObject({ total: 20400, cause: 'waiting in the browser before sending', idleSec: 900 });
   });
 
   it('the System tab sums each job’s runs, failures and durations over the last day', async () => {

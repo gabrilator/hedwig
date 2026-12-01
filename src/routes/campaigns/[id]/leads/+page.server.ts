@@ -46,13 +46,19 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
       };
     }
   }
-  // overview of the uploaded list
-  const [byProvider, topDomains, withFirst, sample] = await Promise.all([
-    col.leads.aggregate<{ _id: string; n: number }>([{ $match: { campaignId: campaign._id } }, { $group: { _id: '$provider', n: { $sum: 1 } } }]).toArray(),
-    col.leads.aggregate<{ _id: string; n: number }>([{ $match: { campaignId: campaign._id } }, { $group: { _id: '$domain', n: { $sum: 1 } } }, { $sort: { n: -1 } }, { $limit: 6 }]).toArray(),
-    col.leads.countDocuments({ campaignId: campaign._id, 'vars.firstName': { $exists: true, $ne: '' } }),
-    col.leads.find({ campaignId: campaign._id }, { projection: { vars: 1 }, limit: 500 }).toArray()
-  ]);
+  // overview of the uploaded list: one pass over the campaign's leads (it was four), reading only these fields
+  const [ov] = await col.leads.aggregate<{ byProvider: { _id: string; n: number }[]; topDomains: { _id: string; n: number }[]; withFirst: { n: number }[]; sample: { vars: Record<string, string> }[] }>([
+    { $match: { campaignId: campaign._id } },
+    { $project: { provider: 1, domain: 1, vars: 1 } },
+    { $facet: {
+      byProvider: [{ $group: { _id: '$provider', n: { $sum: 1 } } }],
+      topDomains: [{ $group: { _id: '$domain', n: { $sum: 1 } } }, { $sort: { n: -1 } }, { $limit: 6 }],
+      withFirst: [{ $match: { 'vars.firstName': { $exists: true, $ne: '' } } }, { $count: 'n' }],
+      sample: [{ $limit: 500 }, { $project: { vars: 1 } }]
+    } }
+  ]).toArray();
+  const { byProvider, topDomains, sample } = ov;
+  const withFirst = ov.withFirst[0]?.n ?? 0;
   const varCounts = new Map<string, number>();
   for (const l of sample) for (const k of Object.keys(l.vars)) varCounts.set(k, (varCounts.get(k) ?? 0) + 1);
   const overview = {
