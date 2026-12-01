@@ -2,7 +2,7 @@ import { fail } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { getDb } from '$lib/server/db';
 import { ctx, plain } from '$lib/server/context';
-import { oauthOrigin, SCOPE_LABELS } from '$lib/server/mcpAuth';
+import { oauthOrigin, scopeSummary } from '$lib/server/mcpAuth';
 
 /** The MCP screen: the address to add to an assistant, and every connection of this account (they are per account, not per workspace). */
 export const load: PageServerLoad = async ({ locals, url }) => {
@@ -12,8 +12,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
   let endpoint: string | null = null, endpointProblem: string | null = null;
   try { endpoint = `${oauthOrigin(url.origin)}/mcp`; } catch (e) { endpointProblem = (e as Error).message; }
   return {
-    endpoint, endpointProblem, scopeLabels: SCOPE_LABELS, workspaces: c.spaces.map((s) => s.name),
-    connections: plain(grants.map((g) => ({ id: g._id, clientName: g.clientName ?? 'MCP connection', workspace: name(g.space), scope: g.scope ?? [], createdAt: g.createdAt })))
+    endpoint, endpointProblem,
+    connections: plain(grants.map((g) => ({ id: g._id, clientName: g.clientName ?? 'MCP connection', workspace: name(g.space), access: scopeSummary(g.scope ?? []), createdAt: g.createdAt })))
   };
 };
 export const actions: Actions = {

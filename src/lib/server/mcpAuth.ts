@@ -10,6 +10,20 @@ import { OperationError, type Actor } from './operations';
 
 export const SCOPES = ['campaigns:read', 'campaigns:write', 'campaigns:send', 'research:read', 'research:write', 'mailboxes:read', 'mailboxes:write', 'agents:read', 'agents:write', 'inbox:read', 'inbox:write', 'inbox:send', 'workspace:read', 'workspace:write', 'offline_access'] as const;
 export const SCOPE_LABELS: Record<string, string> = { 'campaigns:read': 'Read campaigns and statistics', 'campaigns:write': 'Create drafts, edit paused campaigns, enroll contacts and pause sending', 'campaigns:send': 'Start campaigns and send requested sequence tests', 'research:read': 'Read lists and contacts', 'research:write': 'Save lists and enrich columns', 'mailboxes:read': 'Read mailbox settings and health', 'mailboxes:write': 'Manage, check and disconnect mailboxes', 'agents:read': 'Read the reply agent and Jev usage (admins only)', 'agents:write': 'Switch the reply agent on or off (admins only)', 'inbox:read': 'Read conversations and drafts', 'inbox:write': 'Manage conversations and request drafts', 'inbox:send': 'Send replies when you ask', 'workspace:read': 'Read your workspaces, their settings, team and statistics', 'workspace:write': 'Manage your profile, workspaces, team invitations, results feed and connections', offline_access: 'Stay connected until you disconnect' };
+/** What a connection may do, one short line per area, for the (i) on the MCP screen. Areas it has no access to are left out. */
+const AREAS: [string, string, Record<string, string>][] = [
+  ['Campaigns', 'campaigns', { read: 'read', write: 'edit', send: 'launch' }],
+  ['Lists', 'research', { read: 'read', write: 'edit' }],
+  ['Mailboxes', 'mailboxes', { read: 'read', write: 'manage' }],
+  ['Inbox', 'inbox', { read: 'read', write: 'edit', send: 'send replies' }],
+  ['Workspace', 'workspace', { read: 'read', write: 'manage' }],
+  ['Reply agent', 'agents', { read: 'read', write: 'switch on or off' }]
+];
+export function scopeSummary(scopes: string[]): { area: string; can: string }[] {
+  const has = new Set(scopes);
+  return AREAS.map(([area, key, levels]) => ({ area, can: Object.entries(levels).filter(([l]) => has.has(`${key}:${l}`)).map(([, word]) => word).join(', ') }))
+    .filter((r) => r.can);
+}
 export function oauthOrigin(fallback?: string) {
   const origin = new URL(envOpt('ORIGIN') || fallback || 'http://localhost:5180');
   if (origin.protocol !== 'https:' && !(origin.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname))) throw new OperationError('configuration', 'MCP requires an HTTPS ORIGIN (HTTP is allowed only on loopback).');
