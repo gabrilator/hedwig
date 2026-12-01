@@ -7,14 +7,18 @@ persona). No company, product, school or domain name is hardwired in the UI, the
 ## THE LAWS
 1. **Hedwig never relays mail.** Every send goes through a connected mailbox (the mailbox's own SMTP, or Microsoft Graph).
    No SES, SendGrid, Mailgun, Postmark, Resend for outreach. Resend is only for Hedwig's own emails to its users (welcome,
-   password reset, team invites, the "someone is interested" note, the new sign-up note to admins), via `sendSystemMail`,
-   worded from `emailTemplates.ts` or the admin's edits on /admin/emails.
+   password reset, team invites, the "someone is interested" note, the new sign-up note to admins, an admin's one-off email
+   to every account from /admin/announce), via `sendSystemMail`, worded from `emailTemplates.ts` or the admin's edits on
+   /admin/emails and /admin/announce. The one-off email goes out from the worker, one claimed copy per person
+   (`src/lib/server/announce.ts`), and carries a link to stop those emails.
 2. **IMAP/SMTP with the mailbox password is the default path; Microsoft 365 is the one exception and connects by OAuth**
    (Microsoft killed password IMAP in 2022). Never ask for, store or log a Microsoft password. Other providers' passwords
    and every refresh token are sealed with `HEDWIG_MASTER_KEY` (AES-256-GCM).
 3. **No multi-document transactions.** Every critical write is one atomic `findOneAndUpdate`; everything else is idempotent.
    The sender claims → prepares ids → sends → marks (`src/lib/server/sender.ts`); a crash in between is repaired by
    `reconcileClaims` from the Sent folder (SMTP sends are appended there over IMAP). A step is never sent twice. Keep it that way.
+   Workspace and campaign locks (`src/lib/server/operations.ts`) hold no external calls and have a 10-minute lease, so a
+   process stopped mid-change (a redeploy, a crash) never blocks a workspace for good; /admin/system shows them.
 4. **Limits live in the sender and the planner, not the UI:** per-mailbox limit per calendar day in the mailbox's own timezone
    (`emailAccounts.timezone`, taken from the first campaign that uses it, editable under Manage; the campaign's zone as fallback),
    shared across campaigns; ramp for new mailboxes; per-campaign local-day limit; window in the campaign's own timezone

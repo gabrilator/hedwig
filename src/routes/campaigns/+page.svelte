@@ -1,5 +1,6 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
+  import { goto } from '$app/navigation';
   import Owl from '$lib/ui/Owl.svelte';
   import TimezoneSelect from '$lib/ui/TimezoneSelect.svelte';
   import { fmtTime, n, pctInt } from '$lib/ui/format';
@@ -60,7 +61,7 @@
       <thead><tr><th>Name</th><th>Status</th><th>Progress</th><th class="rt">Leads</th><th class="rt" title="Emails sent, follow-ups included">Sent</th><th class="rt" title="Emails opened at least once, as a share of emails sent. Some mail servers and apps load images when an email arrives, without anyone reading it, so opens run high; replies are the reliable number.">Opened</th><th class="rt" title="Replies, as a share of the people contacted">Replied</th><th class="rt">Opps</th><th>Mailboxes</th><th></th></tr></thead>
       <tbody>
         {#each data.campaigns as cp}
-          <tr class="row" onclick={() => (location.href = `/campaigns/${cp.id}/analytics`)}>
+          <tr class="row" onclick={(e) => { if (!(e.target as HTMLElement).closest('a, button, form')) goto(`/campaigns/${cp.id}/analytics`); }}>
             <td class="full nolbl"><a class="nm" href="/campaigns/{cp.id}/analytics" style="text-decoration:none">{cp.name}</a><span class="sm">{cp.steps} step{cp.steps === 1 ? '' : 's'} · {cp.timezone}{#if cp.windowNote} · {cp.windowNote}{/if}{#if data.isAdmin}{#if cp.agent?.on} · <span class="g">● {cp.agent.name}</span>{:else if cp.agent} · <span class="mute">○ {cp.agent.name} off</span>{:else} · <span class="mute">○ no agent</span>{/if}{/if}</span></td>
             <td data-l="Status"><span class="pill {cp.status}">{cp.status}</span></td>
             <td data-l="Progress"><div class="pw"><div class="bar" class:done={cp.status === 'completed'}><i style="--p:{cp.progress}%"></i></div><span class="num">{cp.progress}%</span></div></td>

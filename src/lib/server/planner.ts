@@ -60,7 +60,7 @@ export interface PlanResult { planned: number; reason?: string }
 
 /** Books today's sends for one active campaign. Safe to call every minute: it only fills what is still missing. */
 export async function planCampaign(db: Db, campaign: CampaignDoc, now: Date, rnd?: () => number): Promise<PlanResult> {
-  try { return await withCampaignEdit(db, campaign._id, fresh => planLocked(db, fresh, now, rnd), true); }
+  try { return await withCampaignEdit(db, campaign._id, fresh => planLocked(db, fresh, now, rnd), true, 0); }
   catch (e) { if (e instanceof OperationError) return { planned: 0, reason: e.message }; throw e; }
 }
 
@@ -170,7 +170,7 @@ export async function completeFinishedCampaigns(db: Db): Promise<number> {
       await c.campaigns.updateOne({ _id: camp._id, status: 'active' }, { $set: { status: 'completed', updatedAt: new Date() } });
       n++;
     }
-    }, true); } catch (e) { if (!(e instanceof OperationError)) throw e; }
+    }, true, 0); } catch (e) { if (!(e instanceof OperationError)) throw e; }
   }
   return n;
 }

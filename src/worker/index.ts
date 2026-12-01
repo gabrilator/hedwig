@@ -15,6 +15,7 @@ import { checkDomainDns, detectProvider } from '../lib/server/dns';
 import { rebuildDailyStats } from '../lib/server/stats';
 import { assignMailboxZones, domainOf } from '../lib/server/accounts';
 import { markCurious } from '../lib/server/curious';
+import { runAnnouncement } from '../lib/server/announce';
 import { ObjectId } from 'mongodb';
 
 const VERSION = process.env.npm_package_version ?? '0.1.0';
@@ -110,6 +111,11 @@ async function main() {
     });
   }, { lockLifetime: 15 * 60_000, removeOnComplete: true });
 
+  // An admin's one-off email to every account (/admin/announce). One at a time; a second run skips everyone already claimed.
+  agenda.define<{ announcementId: string }>('announce', async (job) => {
+    await withRun(db, 'announce', async () => runAnnouncement(db, new ObjectId(job.attrs.data.announcementId)));
+  }, { lockLifetime: 30 * 60_000, concurrency: 1, removeOnComplete: true });
+
   agenda.on('fail', (err, job) => console.error(`[agenda] ${job.attrs.name} failed: ${err.message}`));
   agenda.on('error', (err) => console.error('[agenda] error', err));
 
@@ -120,7 +126,7 @@ async function main() {
 
   await agenda.start();
   await agenda.every('1 minute', 'tick');
-  await agenda.every('2 minutes', 'inbox-sync');
+  await agenda.every('5 minutes', 'inbox-sync');
   await agenda.every('5 minutes', 'classify-replies');
   await agenda.every('5 minutes', 'reconcile');
   await agenda.every('1 hour', 'stats-verify');
@@ -138,7 +144,8 @@ async function main() {
   const shutdown = async (sig: string) => {
     console.log(`[hedwig-worker] ${sig}: draining…`);
     clearInterval(beatTimer);
-    try { await agenda.drain(20_000); await agenda.stop(); } catch (e) { console.error(e); }
+    // Docker kills the container 10 s after asking it to stop; finish well inside that, so no change is cut off mid-lock.
+    try { await agenda.drain(7_000); await agenda.stop(); } catch (e) { console.error(e); }
     process.exit(0);
   };
   // A promise a library forgot to handle is logged, not fatal: every job already reports its own failure. A thrown

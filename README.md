@@ -37,7 +37,7 @@ where it is sent from and how carefully. Hedwig handles both, and lets your agen
   by hand. No shared sending servers, no borrowed reputation.
 - **Hedwig keeps a human pace.** A few dozen emails a day per mailbox, spread over working hours in the timezone you pick.
   New mailboxes start slow and speed up week by week.
-- **Replies come back to you.** Every inbox is read every two minutes. Whoever answers leaves the sequence, and their reply
+- **Replies come back to you.** Every inbox is read every five minutes. Whoever answers leaves the sequence, and their reply
   arrives labelled: interested, meeting, question, not interested.
 - **Your agent does the busywork.** Claude Code or Codex can build the list, write the openers, launch the campaign and
   tell you what is working.
@@ -54,7 +54,7 @@ flowchart TB
   end
   subgraph replies ["Replies"]
     direction LR
-    inbox["Inbox check<br/>every 2 minutes"] --> stop["Sequence stops"]
+    inbox["Inbox check<br/>every 5 minutes"] --> stop["Sequence stops"]
     inbox --> agent["Reply agent<br/>meeting · interested · replied"]
     agent --> you["You answer"]
   end
@@ -74,7 +74,7 @@ sequenceDiagram
   H->>M: Day 3: step 2, in the same thread
   M->>P: Re: Quick question about wholesale
   P-->>M: Sure, send me your price list
-  M-->>H: Read within two minutes
+  M-->>H: Read within five minutes
   Note over H,M: Stops the sequence, labels it Interested, emails you
   H--xP: Day 7: step 3 is never sent
 ```

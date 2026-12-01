@@ -19,7 +19,7 @@ function shutdown(code, why) {
   exitCode = code;
   console.log(`[hedwig] ${why}: stopping`);
   for (const child of children.values()) child.kill('SIGTERM');
-  setTimeout(() => process.exit(exitCode), 25_000).unref(); // the worker drains for up to 20 s
+  setTimeout(() => process.exit(exitCode), 9_000).unref(); // the worker drains for up to 7 s; Docker kills at 10 s
 }
 
 function run(name, entry) {

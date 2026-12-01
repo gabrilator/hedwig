@@ -15,7 +15,7 @@ The details behind each screen, and the rules the code keeps.
   a daily limit per mailbox shared across campaigns (counted per calendar day in the mailbox's own timezone), a warm-up
   ramp for new mailboxes (10 a day, +5 a week), sends spread across the window with jitter, never a burst. Leads are split
   across the campaign's mailboxes and pinned to one for the whole sequence.
-- **Replies**: the inbox of every mailbox is read every two minutes. A reply is matched to its lead by conversation id
+- **Replies**: the inbox of every mailbox is read every five minutes. A reply is matched to its lead by conversation id
   (Microsoft), by the Message-ID headers Hedwig put on its own emails, or by the sender's address. Replies stop the
   sequence; bounces stop it and suppress the address; out-of-office notes are recognised and, by default, ignored. A
   mailbox pauses itself when bounces reach 5% of a week's sends (editable, or off).
@@ -85,8 +85,11 @@ link if it gets out. An app or an agent can read the same two addresses with a p
   lead's mailbox (SMTP with Hedwig's own Message-ID, a copy appended to the Sent folder over IMAP; or Graph, where
   follow-ups are `createReply` so they thread), records the event. Provider ids are stored *before* the send, so a crash is
   repaired by the reconciler from the Sent folder and a step is never sent twice.
-- **Inbox sync** (every two minutes): Graph delta or IMAP UIDs since last time; match, classify (bounce, out of office,
+- **Inbox sync** (every five minutes): Graph delta or IMAP UIDs since last time; match, classify (bounce, out of office,
   reply), update the lead, cancel the remaining steps, suppress on bounce or unsubscribe; then hand new replies to the agent.
+  A mailbox whose inbox cannot be read is marked not working at once and its owner is emailed: campaigns stop sending from
+  it and the rounds skip it. A failed login waits for the owner to reconnect; any other failure is tried again every hour
+  and the mailbox goes back to work by itself when it answers. /admin/system lists the ones not working.
 - **Reply agent**: a reply is claimed atomically before Jev is called, so it is labelled once, retried at most twice after a
   failure, and never in parallel; a hard daily cap (`JEV_DAILY_CAP`) stops runaway usage. A status set by hand is final: the classifier skips that lead.
 - **Tracking**: one pixel per email on the tracking host; each person's opens recorded with their time, prefetch discounted.

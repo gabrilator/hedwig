@@ -29,7 +29,7 @@ visitors, with sign-up and the Claude Code and Codex setup for this address; wit
 blog and the app in Umami; signed-in visits carry the account id, never the email) · `UMAMI_SCRIPT_URL` (optional: the
 `script.js` of your own Umami; without it, Umami's cloud) · `UMAMI_RECORDER=1` (optional: Umami's session recordings,
 on signed-out pages only, never inside the app, where they would capture people's leads and replies) · `ADMIN_EMAILS` (optional: comma-separated addresses that may open
-`/admin`: every account and where it came from, the wording of Hedwig's own emails, and the blog; the account must already
+`/admin`: every account and where it came from (and a CSV of them), one email to every account, the wording of Hedwig's own emails, and the blog; the account must already
 exist, because sign-up refuses these addresses) ·
 `BOOTSTRAP_USER_EMAIL` + `BOOTSTRAP_USER_PASSWORD` (the first user, created once) · `BOOTSTRAP_ORG_NAME` (optional) ·
 `TYPESAFE_API_KEY` (optional: Jev labels each reply meeting, interested or replied; console.typesafe.ai → API keys;

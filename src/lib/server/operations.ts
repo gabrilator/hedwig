@@ -21,17 +21,29 @@ export async function campaignFor(db: Db, actor: Actor, id: string) {
   return campaign;
 }
 
-/** A single-document mutex serializes edits and activation. No external calls inside this lock.
- * Locks deliberately do not expire: a crashed mutation must not overlap another mutation.
- * Recovery is an explicit operator action after the stopped web process has been investigated. */
-export async function withCampaignEdit<T>(db: Db, id: ObjectId, fn: (campaign: CampaignDoc) => Promise<T>, allowActive = false): Promise<T> {
+/**
+ * How long a lock is honoured. What runs inside a lock is a few database writes (no external calls), done in well under a
+ * second, so a lock older than this belongs to a process that was stopped mid-change (a redeploy, a crash). Before
+ * locks had a lease, one such leftover blocked its workspace for good: the planner and the sender skipped it every tick.
+ * Taking over a stale lock is one atomic write, so two processes never both take it.
+ */
+export const LOCK_LEASE_MS = 10 * 60_000;
+/** How long a request waits for a workspace lock held by someone else (the worker's tick holds it for milliseconds). */
+export const LOCK_WAIT_MS = 4_000;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** A single-document mutex serializes edits and activation. No external calls inside this lock. */
+export async function withCampaignEdit<T>(db: Db, id: ObjectId, fn: (campaign: CampaignDoc) => Promise<T>, allowActive = false, waitMs = LOCK_WAIT_MS): Promise<T> {
   const original = await cols(db).campaigns.findOne({ _id: id });
   if (!original) throw new OperationError('not_found', 'Campaign not found.');
   return withWorkspaceEdit(db, original.space, async () => {
   const token = randomToken();
+  const now = new Date();
+  // The workspace lock is held, so nobody else can be inside this campaign's lock: an editLock still here is a leftover
+  // of a stopped process once it is past its lease.
   const campaign = await cols(db).campaigns.findOneAndUpdate(
-    { _id: id, editLock: { $exists: false }, ...(allowActive ? {} : { status: { $ne: 'active' } }) },
-    { $set: { editLock: token, editLockedAt: new Date() } }, { returnDocument: 'after' }
+    { _id: id, $or: [{ editLock: { $exists: false } }, { editLockedAt: { $lt: new Date(now.getTime() - LOCK_LEASE_MS) } }], ...(allowActive ? {} : { status: { $ne: 'active' } }) },
+    { $set: { editLock: token, editLockedAt: now } }, { returnDocument: 'after' }
   );
   if (!campaign) throw new OperationError('campaign_busy', 'Pause the campaign first, or wait for the current change to finish.');
   try {
@@ -42,13 +54,33 @@ export async function withCampaignEdit<T>(db: Db, id: ObjectId, fn: (campaign: C
   } finally {
     await cols(db).campaigns.updateOne({ _id: id, editLock: token }, { $unset: { editLock: '', editLockedAt: '' } });
   }
-  });
+  }, waitMs);
 }
 
-export async function withWorkspaceEdit<T>(db: Db, space: string, fn: () => Promise<T>): Promise<T> {
+/** Takes the workspace lock once: a free one, or one past its lease. False when someone holds it now. */
+export async function takeWorkspaceLock(db: Db, space: string, token: string, now = new Date()): Promise<boolean> {
+  const locks = db.collection('workspaceLocks');
+  try { await locks.insertOne({ _id: space as any, token, createdAt: now }); return true; }
+  catch (e: any) { if (e.code !== 11000) throw e; }
+  const stale = await locks.findOneAndUpdate(
+    { _id: space as any, createdAt: { $lt: new Date(now.getTime() - LOCK_LEASE_MS) } },
+    { $set: { token, createdAt: now, tookOverFrom: 'stale' } }
+  );
+  if (stale) console.warn(`[hedwig] took over a workspace lock left for ${Math.round((now.getTime() - new Date(stale.createdAt).getTime()) / 60_000)} min by a stopped process (${space})`);
+  return !!stale;
+}
+
+/**
+ * One change at a time per workspace. A person's request waits up to `waitMs` for the current holder (usually the
+ * worker's tick, done in milliseconds) instead of failing at once; the worker passes 0 and simply tries the next tick.
+ */
+export async function withWorkspaceEdit<T>(db: Db, space: string, fn: () => Promise<T>, waitMs = LOCK_WAIT_MS): Promise<T> {
   const token = randomToken(), locks = db.collection('workspaceLocks');
-  try { await locks.insertOne({ _id: space as any, token, createdAt: new Date() }); }
-  catch (e: any) { if (e.code === 11000) throw new OperationError('workspace_busy', 'Another workspace operation is running. Retry shortly.'); throw e; }
+  const until = Date.now() + waitMs;
+  for (let pause = 50; !(await takeWorkspaceLock(db, space, token)); pause = Math.min(pause * 2, 400)) {
+    if (Date.now() + pause > until) throw new OperationError('workspace_busy', 'Another change in this workspace is still running. Try again in a moment.');
+    await sleep(pause);
+  }
   try { return await fn(); } finally { await locks.deleteOne({ _id: space as any, token }); }
 }
 

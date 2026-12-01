@@ -10,7 +10,10 @@
 
 <div class="top">
   <div><h1 class="disp">Admin</h1><div class="sub">every account on this server · only the addresses in ADMIN_EMAILS see this page</div></div>
-  {#if data.umami}<a class="btn sm" href={data.umami} target="_blank" rel="noopener">Visits in Umami ↗</a>{/if}
+  <div class="acts" style="gap:8px">
+    <a class="btn sm" href="/admin/people.csv" download data-sveltekit-reload>Download CSV</a>
+    {#if data.umami}<a class="btn sm" href={data.umami} target="_blank" rel="noopener">Visits in Umami ↗</a>{/if}
+  </div>
 </div>
 <AdminTabs />
 

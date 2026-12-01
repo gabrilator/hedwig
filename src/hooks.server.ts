@@ -26,7 +26,11 @@ async function boot() {
   await bootstrap(db);
 }
 
+/** A request slower than this is logged with its path, so the server's logs name the page that lags. */
+const SLOW_MS = 500;
+
 export const handle: Handle = async ({ event, resolve }) => {
+  const started = performance.now();
   // One canonical host: forms only work where Origin equals ORIGIN, so every other host of ours sends people there.
   const to = canonicalRedirect(event.request.headers.get('x-forwarded-host') ?? event.request.headers.get('host'), event.url.pathname, event.url.search, envOpt('ORIGIN'));
   if (to) redirect(308, to);
@@ -53,5 +57,8 @@ export const handle: Handle = async ({ event, resolve }) => {
   const isPublic = isPublicPath(p);
   if (!user && !isPublic) redirect(303, `/login?next=${encodeURIComponent(p + event.url.search)}`);
   if (user && (p === '/login' || p === '/signup')) redirect(303, '/campaigns');
-  return resolve(event);
+  const res = await resolve(event);
+  const ms = Math.round(performance.now() - started);
+  if (ms > SLOW_MS) console.warn(`[slow] ${event.request.method} ${p} ${ms} ms`);
+  return res;
 };

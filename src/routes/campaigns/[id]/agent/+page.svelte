@@ -29,7 +29,7 @@
         {#each data.recent as r}
           <tr><td><a href="/inbox?thread={r.leadId}" style="text-decoration:none"><b>{r.from}</b></a><span class="sm">{r.subject} · {ago(r.at)}</span></td><td><span class="lab {r.label}">{labelAi(r.label)}</span> <span class="mute num">{Math.round(r.confidence * 100)}%</span>{#if r.appliedStatus}<span class="sm">marked {labelStatus(r.appliedStatus)}</span>{/if}</td><td class="mute" style="font-family:var(--sans)">{r.reason}</td></tr>
         {:else}
-          <tr><td colspan="3" class="mute">No reply labelled yet. Each new reply is read once, within two minutes of arriving.</td></tr>
+          <tr><td colspan="3" class="mute">No reply labelled yet. Each new reply is read once, within five minutes of arriving.</td></tr>
         {/each}
       </tbody></table></div>
     </div>

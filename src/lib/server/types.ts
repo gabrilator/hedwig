@@ -15,6 +15,8 @@ export interface UserDoc {
   /** where they came from before signing up (source.ts); absent for older accounts and the bootstrap user */
   source?: import('./source').UserSource;
   passwordChangedAt?: Date;
+  /** set when they clicked "stop these emails" under an admin's one-off email (announce.ts); they get no more of those */
+  newsOffAt?: Date;
 }
 /** A blog post, written in Markdown on /admin/blog and served at /blog/{slug}. */
 export interface PostDoc {
@@ -45,6 +47,33 @@ export interface MediaDoc {
   data: import('mongodb').Binary;
   createdAt: Date;
   uploadedBy: ObjectId;
+}
+/** A one-off email from an admin to every account (announce.ts, /admin/announce). Sent by the worker, one person at a time. */
+export interface AnnouncementDoc {
+  _id: ObjectId;
+  subject: string;
+  body: string;
+  /** addresses and @domains left out, as typed */
+  exclude: string[];
+  createdBy: ObjectId;
+  createdByEmail: string;
+  createdAt: Date;
+  status: 'queued' | 'sending' | 'done';
+  total: number;
+  sent: number;
+  failed: number;
+  startedAt?: Date;
+  finishedAt?: Date;
+  lastError?: string;
+}
+/** One person's copy of an announcement. `_id` is `announcementId:email`, so inserting it is the claim and nobody gets it twice. */
+export interface AnnouncementSendDoc {
+  _id: string;
+  announcementId: ObjectId;
+  email: string;
+  status: 'sending' | 'sent' | 'failed';
+  at: Date;
+  error?: string;
 }
 /** A "forgot password" link: only the token's SHA-256 is stored; it works once, for RESET_MINUTES. */
 export interface PasswordResetDoc {
@@ -118,6 +147,8 @@ export interface EmailAccountDoc {
     deltaLink?: string; lastUid?: number; uidValidity?: number; lastSyncAt?: Date; lastError?: string; baselineDone?: boolean;
     /** inbox rounds failed in a row, since when, and when the owner was emailed about it; all cleared by the next good round */
     failures?: number; failingSince?: Date; notifiedAt?: Date;
+    /** marked not working for a reason other than its login: the worker tries it again once an hour */
+    retry?: boolean;
   };
   dns?: DnsResult;
   createdAt: Date;

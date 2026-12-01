@@ -154,8 +154,10 @@ export async function syncAccount(db: Db, account: EmailAccountDoc): Promise<Syn
       }
     }
     // Providers preserve cursor state by spreading their input, which may contain a previous error and failure count.
-    const { lastError: _e, failures: _f, failingSince: _s, notifiedAt: _n, ...cleanState } = state as typeof state & EmailAccountDoc['sync'];
+    const { lastError: _e, failures: _f, failingSince: _s, notifiedAt: _n, retry: _r, ...cleanState } = state as typeof state & EmailAccountDoc['sync'];
     await c.emailAccounts.updateOne({ _id: account._id }, { $set: { sync: { ...cleanState, lastSyncAt: new Date() } } });
+    // It reads again: a mailbox Hedwig marked not working goes back to work. One the owner paused stays paused.
+    await c.emailAccounts.updateOne({ _id: account._id, status: 'error' }, { $set: { status: 'active' }, $unset: { pausedReason: '' } });
   } catch (e: any) {
     await recordSyncFailure(db, account, e);
     throw e;
@@ -163,20 +165,22 @@ export async function syncAccount(db: Db, account: EmailAccountDoc): Promise<Syn
   return counts;
 }
 
-/** Rounds failed in a row before the owner is emailed: one hiccup is not worth an email, six minutes of them is. */
-export const NOTIFY_AFTER_FAILURES = 3;
+/** A mailbox marked not working for a reason other than its login is tried again this often, on its own. */
+export const RETRY_FAILED_MAILBOX_MS = 60 * 60_000;
 
 /** What a failed inbox round means, in words for the person who owns the mailbox. */
 export function describeSyncError(raw: string, host: string): string {
-  if (/ETIMEOUT|Socket timeout|timed? ?out|ETIMEDOUT|in required time|greeting/i.test(raw)) return `${host} stopped answering (${raw}). Hedwig keeps trying. A changed password or a locked mailbox at the provider often looks like this.`;
-  if (/ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ECONNRESET|getaddrinfo/i.test(raw)) return `Hedwig could not connect to ${host} (${raw}). Hedwig keeps trying. Check the server name and that the mailbox still exists.`;
+  if (/ETIMEOUT|Socket timeout|timed? ?out|ETIMEDOUT|in required time|greeting/i.test(raw)) return `${host} stopped answering (${raw}). A changed password or a locked mailbox at the provider often looks like this.`;
+  if (/ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ECONNRESET|getaddrinfo/i.test(raw)) return `Hedwig could not connect to ${host} (${raw}). Check the server name and that the mailbox still exists.`;
   return raw;
 }
 
 /**
- * One failed round: the error goes on the mailbox (the Mailboxes screen and the banner show it), the count goes up,
- * and after NOTIFY_AFTER_FAILURES rounds in a row the owner gets one email, claimed with a set-if-unset so it goes out
- * once per outage. A login failure pauses the mailbox as before; anything else keeps it active and retried.
+ * One failed round marks the mailbox not working (status 'error'): the worker stops reading it every round, campaigns stop
+ * sending from it, the Mailboxes screen and the banner say why, and the owner gets one email, claimed with a set-if-unset
+ * so it goes out once per outage. A dead server used to be retried every round, each one waiting out its timeouts.
+ * A login failure waits for the owner to reconnect; anything else is tried again every RETRY_FAILED_MAILBOX_MS, and
+ * the first round that works puts it back to work and clears all of this. A mailbox the owner paused is left as it is.
  */
 export async function recordSyncFailure(db: Db, account: EmailAccountDoc, e: unknown, now = new Date()): Promise<void> {
   const c = cols(db);
@@ -184,18 +188,23 @@ export async function recordSyncFailure(db: Db, account: EmailAccountDoc, e: unk
   const host = account.imap?.host ?? (account.kind === 'microsoft' ? 'Microsoft' : 'the mail server');
   const authProblem = /invalid_grant|AADSTS|401|Authentication|AUTHENTICATIONFAILED|Invalid credentials|Login failed/i.test(raw);
   const message = authProblem ? raw : describeSyncError(raw, host);
+  const reason = authProblem
+    ? `Login failed while reading the inbox: ${raw}. Reconnect the mailbox.`
+    : `Not working: ${message} Hedwig tries again every hour on its own; Resume tries at the next round.`;
+  console.error(`[inbox-sync] ${account.address} marked not working: ${raw}`);
   try {
     await c.emailAccounts.updateOne({ _id: account._id }, {
-      $set: { 'sync.lastError': message, 'sync.lastSyncAt': now, ...(authProblem ? { status: 'error', pausedReason: `Login failed while reading the inbox: ${raw}. Reconnect the mailbox.` } : {}) },
+      $set: { 'sync.lastError': message, 'sync.lastSyncAt': now, 'sync.retry': !authProblem },
       $inc: { 'sync.failures': 1 }
     });
+    await c.emailAccounts.updateOne({ _id: account._id, status: { $in: ['active', 'error'] } }, { $set: { status: 'error', pausedReason: reason } });
     await c.emailAccounts.updateOne({ _id: account._id, 'sync.failingSince': { $exists: false } }, { $set: { 'sync.failingSince': now } });
     const claimed = await c.emailAccounts.findOneAndUpdate(
-      { _id: account._id, $or: [{ status: 'error' }, { 'sync.failures': { $gte: NOTIFY_AFTER_FAILURES } }], 'sync.notifiedAt': { $exists: false } },
+      { _id: account._id, status: 'error', 'sync.notifiedAt': { $exists: false } },
       { $set: { 'sync.notifiedAt': now } },
       { returnDocument: 'after' }
     );
-    if (claimed) await notifyMailboxProblem(db, claimed, authProblem ? `Login failed: ${raw}` : message);
+    if (claimed) await notifyMailboxProblem(db, claimed, message);
   } catch (err: any) {
     console.error(`[inbox] ${account.address}: could not record the failure: ${err?.message ?? err}`);
   }
@@ -214,13 +223,17 @@ async function notifyMailboxProblem(db: Db, account: EmailAccountDoc, problem: s
 }
 
 export async function syncAll(db: Db): Promise<SyncCounts & { accounts: number; errors: number }> {
-  const accounts = await cols(db).emailAccounts.find({ status: 'active' }).toArray();
+  // Working mailboxes every round; one marked not working (not for its login) once an hour, to see if it is back.
+  const accounts = await cols(db).emailAccounts.find({ $or: [
+    { status: 'active' },
+    { status: 'error', 'sync.retry': true, 'sync.lastSyncAt': { $lte: new Date(Date.now() - RETRY_FAILED_MAILBOX_MS) } }
+  ] }).toArray();
   const total: SyncCounts & { accounts: number; errors: number } = { items: 0, replies: 0, bounces: 0, ooo: 0, ignored: 0, accounts: accounts.length, errors: 0 };
   for (const a of accounts) {
     try {
       const r = await syncAccount(db, a);
       for (const k of ['items', 'replies', 'bounces', 'ooo', 'ignored'] as const) total[k] += r[k];
-    } catch { total.errors++; }
+    } catch (e: any) { total.errors++; console.error(`[inbox-sync] ${a.address}: ${String(e?.message ?? e).slice(0, 300)}`); }
   }
   return total;
 }

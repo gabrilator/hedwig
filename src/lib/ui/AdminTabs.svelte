@@ -2,8 +2,10 @@
   import { page } from '$app/state';
   const tabs = [
     { href: '/admin', label: 'People' },
+    { href: '/admin/announce', label: 'Send to everyone' },
     { href: '/admin/emails', label: 'Emails' },
-    { href: '/admin/blog', label: 'Blog' }
+    { href: '/admin/blog', label: 'Blog' },
+    { href: '/admin/system', label: 'System' }
   ];
   const on = (href: string) => (href === '/admin' ? page.url.pathname === '/admin' : page.url.pathname.startsWith(href));
 </script>

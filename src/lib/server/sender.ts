@@ -63,7 +63,7 @@ export async function runSender(db: Db, now: Date, opts: { maxPerTick: number } 
         }
         return c.sends.findOneAndUpdate({ _id: candidate._id, status: 'planned' },
           { $set: { status: 'claimed', claimedAt: new Date(), inFlight: true }, $inc: { attempt: 1 } }, { returnDocument: 'after' });
-      }, true);
+      }, true, 0);
     } catch (e) {
       if (!(e instanceof OperationError)) throw e;
       if (e.code === 'not_found') await c.sends.updateOne({ _id: candidate._id, status: 'planned' }, { $set: { status: 'cancelled', reason: 'campaign missing' } });

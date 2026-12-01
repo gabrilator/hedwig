@@ -1,7 +1,7 @@
 import { MongoClient, type Db } from 'mongodb';
 import { env } from './env';
 import type {
-  AgentDoc, CampaignDoc, DailyStatDoc, DomainDoc, EmailAccountDoc, EventDoc, FeedTokenDoc, HeartbeatDoc, ImportDoc, InviteDoc,
+  AgentDoc, AnnouncementDoc, AnnouncementSendDoc, CampaignDoc, DailyStatDoc, DomainDoc, EmailAccountDoc, EventDoc, FeedTokenDoc, HeartbeatDoc, ImportDoc, InviteDoc,
   JobRunDoc, LeadDoc, LlmCallDoc, MediaDoc, MessageDoc, MigrationDoc, OAuthStateDoc, OrgDoc, PasswordResetDoc, PostDoc, SendDoc, SessionDoc,
   SuppressionDoc, UserDoc
 } from './types';
@@ -47,6 +47,8 @@ export function cols(d: Db) {
     passwordResets: d.collection<PasswordResetDoc>('passwordResets'),
     posts: d.collection<PostDoc>('posts'),
     media: d.collection<MediaDoc>('media'),
+    announcements: d.collection<AnnouncementDoc>('announcements'),
+    announcementSends: d.collection<AnnouncementSendDoc>('announcementSends'),
     agendaJobs: d.collection('agendaJobs')
   };
 }
@@ -82,9 +84,11 @@ export function ensureIndexes(d: Db): Promise<void> {
       c.leads.createIndex({ campaignId: 1, status: 1 }),
       c.leads.createIndex({ space: 1, email: 1 }),
       c.leads.createIndex({ campaignId: 1, nextDueAt: 1 }),
+      c.leads.createIndex({ campaignId: 1, lastEventAt: -1, createdAt: -1 }), // the Leads tab's order, without sorting every lead in memory
       c.leads.createIndex({ space: 1, lastInboundAt: -1 }, { partialFilterExpression: { lastInboundAt: { $exists: true } } }),
       c.leads.createIndex({ space: 1, inboundUnread: 1 }, { partialFilterExpression: { inboundUnread: true } }),
       c.sends.createIndex({ status: 1, dueAt: 1 }),
+      c.sends.createIndex({ space: 1, status: 1, dueAt: 1 }), // the campaigns list's "next send" in one workspace
       c.sends.createIndex({ accountId: 1, status: 1, sentAt: 1 }),
       c.sends.createIndex({ campaignId: 1, dueAt: 1 }),
       c.sends.createIndex({ leadId: 1, stepIndex: 1 }, { unique: true }),
@@ -120,6 +124,8 @@ export function ensureIndexes(d: Db): Promise<void> {
       c.passwordResets.createIndex({ userId: 1, createdAt: -1 }),
       c.passwordResets.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 60 * 60 * 24 }),
       c.posts.createIndex({ slug: 1 }, { unique: true }),
+      c.announcements.createIndex({ createdAt: -1 }),
+      c.announcementSends.createIndex({ announcementId: 1, status: 1 }),
       c.posts.createIndex({ status: 1, publishedAt: -1 }),
       c.media.createIndex({ createdAt: -1 })
     ]);

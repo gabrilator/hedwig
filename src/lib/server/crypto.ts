@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes, scrypt as scryptCb, timingSafeEqual, createHash } from 'node:crypto';
+import { createCipheriv, createDecipheriv, randomBytes, scrypt as scryptCb, timingSafeEqual, createHash, createHmac } from 'node:crypto';
 import { env } from './env';
 
 function scrypt(password: string, salt: Buffer, keylen: number, N: number): Promise<Buffer> {
@@ -41,6 +41,19 @@ export async function verifyPassword(password: string, stored: string): Promise<
   const expected = Buffer.from(hashB64, 'base64');
   const hash = await scrypt(password, salt, expected.length, Number(n));
   return hash.length === expected.length && timingSafeEqual(hash, expected);
+}
+
+/** A link token that proves `value` came from this server: `value.signature`, keyed by HEDWIG_MASTER_KEY and a purpose. */
+export function signValue(purpose: string, value: string): string {
+  return `${value}.${createHmac('sha256', masterKey()).update(`${purpose}:${value}`).digest('base64url').slice(0, 32)}`;
+}
+/** The value inside a token made by signValue for the same purpose, or null when the signature does not match. */
+export function verifySigned(purpose: string, token: string): string | null {
+  const dot = token.lastIndexOf('.');
+  if (dot <= 0) return null;
+  const value = token.slice(0, dot);
+  const a = Buffer.from(token), b = Buffer.from(signValue(purpose, value));
+  return a.length === b.length && timingSafeEqual(a, b) ? value : null;
 }
 
 export function randomToken(bytes = 24): string {

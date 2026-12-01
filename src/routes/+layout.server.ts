@@ -2,15 +2,14 @@ import type { LayoutServerLoad } from './$types';
 import { userJson } from '$lib/server/context';
 import { cols, getDb } from '$lib/server/db';
 import { isAdminEmail, umamiRecorderUrl, umamiScriptUrl, umamiWebsiteId } from '$lib/server/env';
-import { NOTIFY_AFTER_FAILURES } from '$lib/server/inbox';
 
 export const load: LayoutServerLoad = async ({ locals }) => {
   const umamiId = umamiWebsiteId();
   const db = await getDb();
-  // Mailboxes in this workspace that cannot be read right now: a login failure, or a few failed inbox rounds in a row.
+  // Mailboxes in this workspace marked not working: their inbox could not be read (inbox.ts, recordSyncFailure).
   const broken = locals.space
     ? await cols(db).emailAccounts.find(
-        { space: locals.space.key, $or: [{ status: 'error' }, { status: 'active', 'sync.failures': { $gte: NOTIFY_AFTER_FAILURES } }] },
+        { space: locals.space.key, status: 'error' },
         { projection: { address: 1 }, limit: 5 }
       ).toArray()
     : [];

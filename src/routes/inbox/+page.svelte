@@ -92,7 +92,7 @@
           <div class="tags"><span class="st {th.status}">{labelStatus(th.status)}</span>{#if th.ai?.label}<span class="lab {th.ai.label}">{labelAi(th.ai.label)}</span>{/if}{#if th.lastInbound?.kind && th.lastInbound.kind !== 'reply'}<span class="lab {th.lastInbound.kind}">{th.lastInbound.kind === 'ooo' ? 'out of office' : th.lastInbound.kind}</span>{/if}<span class="cp">{th.campaignName}</span></div>
         </a></div>
       {:else}
-        <div class="empty" style="border:0"><Owl size={64} /><div>{data.counts.all === 0 ? 'No answers yet.' : 'Nothing matches.'}</div><div class="mute" style="font-size:12px">{data.counts.all === 0 ? 'Replies, bounces and out-of-office notes to your campaigns land here within two minutes of arriving in the mailbox.' : 'Clear the filters on the left.'}</div></div>
+        <div class="empty" style="border:0"><Owl size={64} /><div>{data.counts.all === 0 ? 'No answers yet.' : 'Nothing matches.'}</div><div class="mute" style="font-size:12px">{data.counts.all === 0 ? 'Replies, bounces and out-of-office notes to your campaigns land here within five minutes of arriving in the mailbox.' : 'Clear the filters on the left.'}</div></div>
       {/each}
     </div>
     {#if data.pages > 1}
