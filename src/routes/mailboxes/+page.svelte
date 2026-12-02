@@ -45,7 +45,28 @@
             <td data-l="Status"><span class="pill {a.status}">{a.status}</span></td>
             <td class="rt nolbl"><button class="btn sm ghost" onclick={() => (editing = editing === a.id ? null : a.id)}>{editing === a.id ? 'Close' : 'Manage'}</button></td>
           </tr>
-          {#if a.pausedReason || a.lastError || (a.dns && a.dns.fixes.length)}
+          {#if a.status === 'error'}
+            <tr class="reconnect"><td colspan="8">
+              <div class="rc">
+                <div><b class="r">Disconnected.</b> Campaigns do not send from {a.address} and its replies are not picked up. {a.lastError ?? ''}</div>
+                {#if a.kind === 'microsoft'}
+                  <div class="acts" style="margin-top:10px">
+                    {#if data.msConfigured}<a class="btn sm pri" href="/emails/microsoft/start">Reconnect with Microsoft</a>{/if}
+                    <form method="POST" action="?/resume" use:enhance><input type="hidden" name="id" value={a.id} /><button class="btn sm">Try again now</button></form>
+                  </div>
+                {:else}
+                  <p class="mute" style="margin:6px 0 10px;font-size:12px">If the password changed, type the new one: Hedwig checks it with the mail server before saving. If it did not change, the provider was probably down for a while; Hedwig tries again every hour, or press Try again now.</p>
+                  <form class="acts" method="POST" action="?/reconnect" use:enhance={run(`rc:${a.id}`)}>
+                    <input type="hidden" name="id" value={a.id} />
+                    <label class="field"><span class="lbl">Password / app password</span><input class="in" name="imapPass" type="password" autocomplete="off" required style="width:220px" /></label>
+                    <label class="field"><span class="lbl">SMTP password</span><input class="in" name="smtpPass" type="password" autocomplete="off" placeholder="same if empty" style="width:180px" /></label>
+                    <div class="field"><span class="lbl">&nbsp;</span><button class="btn sm pri" type="submit" disabled={busy === `rc:${a.id}`}>{busy === `rc:${a.id}` ? 'Checking…' : 'Reconnect'}</button></div>
+                  </form>
+                  <form method="POST" action="?/resume" use:enhance style="margin-top:8px"><input type="hidden" name="id" value={a.id} /><button class="btn sm ghost">Try again now, same password</button></form>
+                {/if}
+              </div>
+            </td></tr>
+          {:else if a.pausedReason || a.lastError || (a.dns && a.dns.fixes.length)}
             <tr><td colspan="8" style="font-size:12px" class="mute">
               {#if a.pausedReason}<div class="r">{a.pausedReason}</div>{/if}
               {#if a.lastError}<div class="r">Last sync error: {a.lastError}</div>{/if}
@@ -80,4 +101,8 @@
     </table>
   </div>
 {/if}
+
+<style>
+  .rc { border-left: 3px solid var(--red); padding: 4px 0 4px 12px; font-size: 13px; }
+</style>
 

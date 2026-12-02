@@ -77,7 +77,7 @@
       </button>
       <nav class="nav">
         {#each nav as item}
-          <a href={item.href} class:on={active(item.href)}><span>{item.label}{#if item.href === '/inbox' && data.inboxUnread} <span class="badge">{data.inboxUnread}</span>{/if}</span><span class="k">{item.k}</span></a>
+          <a href={item.href} class:on={active(item.href)}><span>{item.label}{#if item.href === '/inbox' && data.inboxUnread} <span class="badge">{data.inboxUnread}</span>{/if}{#if item.href === '/mailboxes' && data.mailboxProblems?.length}<span class="rdot" title="{data.mailboxProblems.length} disconnected" aria-label="{data.mailboxProblems.length} mailbox disconnected"></span>{/if}</span><span class="k">{item.k}</span></a>
         {/each}
       </nav>
       <div class="foot">
@@ -99,12 +99,12 @@
         <span class="mtop-r">{#if theme.known}<button class="linkbtn mute" type="button" onclick={toggleTheme}>{theme.light ? 'dark' : 'light'}</button>{/if}<a class="orgsw" href="/team">{data.space?.name} ▾</a></span>
       </div>
       {#if data.mailboxProblems?.length && page.url.pathname !== '/mailboxes'}
-        <a class="flash err mbanner" href="/mailboxes">Hedwig cannot read {data.mailboxProblems.join(', ')} right now, so replies there are not picked up. Hedwig keeps trying. See Mailboxes →</a>
+        <a class="flash err mbanner" href="/mailboxes">{data.mailboxProblems.join(', ')} {data.mailboxProblems.length === 1 ? 'is' : 'are'} disconnected: campaigns do not send from {data.mailboxProblems.length === 1 ? 'it' : 'them'} and replies are not picked up. Reconnect →</a>
       {/if}
       {@render children()}
     </main>
     <nav class="bottom">
-      {#each nav as item}<a href={item.href} class:on={active(item.href)}>{item.label}{#if item.href === '/inbox' && data.inboxUnread} <span class="badge">{data.inboxUnread}</span>{/if}</a>{/each}
+      {#each nav as item}<a href={item.href} class:on={active(item.href)}>{item.label}{#if item.href === '/inbox' && data.inboxUnread} <span class="badge">{data.inboxUnread}</span>{/if}{#if item.href === '/mailboxes' && data.mailboxProblems?.length}<span class="rdot" aria-label="{data.mailboxProblems.length} mailbox disconnected"></span>{/if}</a>{/each}
     </nav>
   </div>
 {:else}
@@ -114,4 +114,5 @@
 
 <style>
   .mbanner { display: block; text-decoration: none; color: inherit; }
+  .rdot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--red); margin-left: 6px; vertical-align: middle; }
 </style>

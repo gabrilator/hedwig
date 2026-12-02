@@ -6,8 +6,7 @@ import { providerFor } from './mail/provider';
 import type { InboundFull, InboundItem } from './mail/types';
 import { escapeHtml, htmlToText, wrapEmailHtml } from './render';
 import { recordEvent } from './stats';
-import { renderSystemEmail } from './emailTemplates';
-import { sendSystemMail } from './systemMail';
+import { alertMailboxDown, mailboxBack } from './alerts';
 import type { CampaignDoc, EmailAccountDoc, LeadDoc, MessageDoc } from './types';
 
 const BOUNCE_FROM = /^(postmaster|mailer-daemon|mail-daemon|no-?reply@.*(microsoftexchange|outlook)|microsoftexchange)/i;
@@ -158,6 +157,7 @@ export async function syncAccount(db: Db, account: EmailAccountDoc): Promise<Syn
     await c.emailAccounts.updateOne({ _id: account._id }, { $set: { sync: { ...cleanState, lastSyncAt: new Date() } } });
     // It reads again: a mailbox Hedwig marked not working goes back to work. One the owner paused stays paused.
     await c.emailAccounts.updateOne({ _id: account._id, status: 'error' }, { $set: { status: 'active' }, $unset: { pausedReason: '' } });
+    if (account.status === 'error' || account.sync?.failingSince) await mailboxBack(db, account._id);
   } catch (e: any) {
     await recordSyncFailure(db, account, e);
     throw e;
@@ -177,8 +177,8 @@ export function describeSyncError(raw: string, host: string): string {
 
 /**
  * One failed round marks the mailbox not working (status 'error'): the worker stops reading it every round, campaigns stop
- * sending from it, the Mailboxes screen and the banner say why, and the owner gets one email, claimed with a set-if-unset
- * so it goes out once per outage. A dead server used to be retried every round, each one waiting out its timeouts.
+ * sending from it, the Mailboxes screen and the banner and a red dot say why, and one alert opens on /admin/alerts
+ * (alerts.ts; nobody is emailed unless it turns into a big event). A dead server used to be retried every round, each one waiting out its timeouts.
  * A login failure waits for the owner to reconnect; anything else is tried again every RETRY_FAILED_MAILBOX_MS, and
  * the first round that works puts it back to work and clears all of this. A mailbox the owner paused is left as it is.
  */
@@ -199,27 +199,11 @@ export async function recordSyncFailure(db: Db, account: EmailAccountDoc, e: unk
     });
     await c.emailAccounts.updateOne({ _id: account._id, status: { $in: ['active', 'error'] } }, { $set: { status: 'error', pausedReason: reason } });
     await c.emailAccounts.updateOne({ _id: account._id, 'sync.failingSince': { $exists: false } }, { $set: { 'sync.failingSince': now } });
-    const claimed = await c.emailAccounts.findOneAndUpdate(
-      { _id: account._id, status: 'error', 'sync.notifiedAt': { $exists: false } },
-      { $set: { 'sync.notifiedAt': now } },
-      { returnDocument: 'after' }
-    );
-    if (claimed) await notifyMailboxProblem(db, claimed, message);
+    const marked = await c.emailAccounts.findOne({ _id: account._id }, { projection: { status: 1 } });
+    if (marked?.status === 'error') await alertMailboxDown(db, account, message, authProblem, now);
   } catch (err: any) {
     console.error(`[inbox] ${account.address}: could not record the failure: ${err?.message ?? err}`);
   }
-}
-
-async function notifyMailboxProblem(db: Db, account: EmailAccountDoc, problem: string): Promise<void> {
-  const owner = await cols(db).users.findOne({ _id: account.ownerUserId }, { projection: { email: 1, name: 1 } });
-  if (!owner) return;
-  const origin = (process.env.ORIGIN ?? '').replace(/\/$/, '');
-  const mail = await renderSystemEmail(db, 'mailboxProblem', {
-    name: owner.name, address: account.address, problem, since: (account.sync?.failingSince ?? new Date()).toUTCString(), link: `${origin}/mailboxes`
-  });
-  // Through Resend when configured, else the workspace's first mailbox (which may be this one, and then fails quietly).
-  const r = await sendSystemMail(db, account.space, { to: owner.email, ...mail });
-  if (!r.sent) console.error(`[inbox] could not tell ${owner.email} about ${account.address}: ${r.error}`);
 }
 
 export async function syncAll(db: Db): Promise<SyncCounts & { accounts: number; errors: number }> {

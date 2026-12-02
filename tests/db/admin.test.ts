@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ObjectId, type Db } from 'mongodb';
 import { closeDb, cols, ensureIndexes, getDb } from '../../src/lib/server/db';
 import { bootstrap, signup } from '../../src/lib/server/auth';
-import { adminOverview, notifyAdminsOfSignup } from '../../src/lib/server/admin';
+import { adminOverview, adminSendStats, notifyAdminsOfSignup } from '../../src/lib/server/admin';
 import { isAdminEmail } from '../../src/lib/server/env';
 import { orgSpace, personalSpace } from '../../src/lib/server/scope';
 
@@ -71,5 +71,43 @@ describe('admin', () => {
     process.env.ADMIN_EMAILS = `nobody${Date.now()}@example.com`;
     expect(await notifyAdminsOfSignup(db, who, 'https://hedwig.example.com')).toBe(0);
     delete process.env.ADMIN_EMAILS;
+  });
+
+  it('counts emails sent per day across every workspace, with the mailboxes that sent the most', async () => {
+    // A window far in the future, so rows from other tests in the shared database do not fall into it.
+    const now = new Date('2099-03-31T12:00:00Z');
+    const c = cols(db);
+    const boxA = new ObjectId(), boxB = new ObjectId(), gone = new ObjectId();
+    await c.emailAccounts.insertMany([
+      { _id: boxA, address: 'stats-a@example.com', space: personalSpace(new ObjectId()) },
+      { _id: boxB, address: 'stats-b@example.com', space: orgSpace(new ObjectId()) }
+    ] as any);
+    const row = (day: string, accountId: ObjectId, sent: number, replies = 0, bounces = 0) => ({
+      day, accountId, campaignId: new ObjectId(), stepIndex: 0, space: personalSpace(new ObjectId()), sent, replies, bounces, opens: 0, uniqueOpens: 0, ooo: 0, unsubscribes: 0
+    });
+    await c.dailyStats.insertMany([
+      row('2099-03-31', boxA, 10, 1, 0), row('2099-03-31', boxB, 5, 0, 1),
+      row('2099-03-28', boxA, 20, 2, 1),
+      row('2099-03-02', gone, 7),
+      row('2099-03-01', boxA, 1000) // 31 days back: outside the window
+    ] as any);
+    try {
+      const s = await adminSendStats(db, now);
+      expect(s.perDay).toHaveLength(30);
+      expect(s.perDay[0].day).toBe('2099-03-02');
+      expect(s.perDay.at(-1)).toEqual({ day: '2099-03-31', sent: 15, replies: 1, bounces: 1 });
+      expect(s.perDay.find((d) => d.day === '2099-03-29')).toEqual({ day: '2099-03-29', sent: 0, replies: 0, bounces: 0 });
+      expect(s.today).toEqual({ sent: 15, replies: 1, bounces: 1 });
+      expect(s.last7).toEqual({ sent: 35, replies: 3, bounces: 2 });
+      expect(s.last30.sent).toBe(42);
+      expect(s.mailboxes).toEqual([
+        { address: 'stats-a@example.com', sent: 30, replies: 3, bounces: 1 },
+        { address: 'a removed mailbox', sent: 7, replies: 0, bounces: 0 },
+        { address: 'stats-b@example.com', sent: 5, replies: 0, bounces: 1 }
+      ]);
+    } finally {
+      await c.dailyStats.deleteMany({ day: { $gte: '2099-01-01' } });
+      await c.emailAccounts.deleteMany({ _id: { $in: [boxA, boxB] } });
+    }
   });
 });

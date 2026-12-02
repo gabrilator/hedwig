@@ -72,18 +72,15 @@ export const TEMPLATES: TemplateDef[] = [
     ].join('\n')
   },
   {
-    key: 'mailboxProblem',
-    label: 'Mailbox cannot be read',
-    when: 'To the mailbox owner, once, when its inbox cannot be read and Hedwig marks it not working (cleared when it works again).',
-    vars: { name: 'their name', address: 'the mailbox', problem: 'what went wrong, in plain words', since: 'when it started', link: 'the Mailboxes screen' },
-    subject: 'Hedwig cannot read {{address}}',
+    key: 'adminAlert',
+    label: 'Big alert (to admins)',
+    when: 'To each ADMIN_EMAILS address, once per alert, for a big event: 3 or more mailboxes down at the same time, or one mailbox down for a day. Smaller problems only show on /admin/alerts; mailbox owners are never emailed about them.',
+    vars: { title: 'what happened', detail: 'the details, in plain words', since: 'when it started', link: 'the Alerts page' },
+    subject: 'Hedwig alert: {{title}}',
     body: [
-      'Hi {{name}},', '',
-      'Since {{since}}, Hedwig has not been able to read the inbox of {{address}}:',
-      '{{problem}}', '',
-      'Hedwig has marked it not working: until it works again, campaigns do not send from it and replies to it are not picked up.',
-      'Hedwig tries it again every hour on its own and puts it back to work as soon as it answers. If the password changed, reconnect it.',
-      'Check the mailbox at your email provider (password, locked account, storage full), then look at {{link}}: Resume tries it at the next round.'
+      '{{title}}, since {{since}}.', '',
+      '{{detail}}', '',
+      'Every alert: {{link}}'
     ].join('\n')
   },
   {

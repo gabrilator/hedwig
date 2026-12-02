@@ -87,7 +87,9 @@ link if it gets out. An app or an agent can read the same two addresses with a p
   repaired by the reconciler from the Sent folder and a step is never sent twice.
 - **Inbox sync** (every five minutes): Graph delta or IMAP UIDs since last time; match, classify (bounce, out of office,
   reply), update the lead, cancel the remaining steps, suppress on bounce or unsubscribe; then hand new replies to the agent.
-  A mailbox whose inbox cannot be read is marked not working at once and its owner is emailed: campaigns stop sending from
+  A mailbox whose inbox cannot be read is marked not working at once, opens an alert on /admin/alerts, and shows its owner a red dot and a reconnect form on
+  Mailboxes (no email to anyone; ADMIN_EMAILS are emailed once per big event: 3 or more mailboxes down together, or one
+  down for a day, `src/lib/server/alerts.ts`): campaigns stop sending from
   it and the rounds skip it. A failed login waits for the owner to reconnect; any other failure is tried again every hour
   and the mailbox goes back to work by itself when it answers. /admin/system lists the ones not working.
 - **Reply agent**: a reply is claimed atomically before Jev is called, so it is labelled once, retried at most twice after a

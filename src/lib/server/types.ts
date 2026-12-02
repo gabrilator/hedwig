@@ -395,6 +395,30 @@ export interface JobRunDoc {
   note?: string;
 }
 export interface HeartbeatDoc { _id: string; at: Date; version: string; pid: number; host: string }
+/**
+ * Something wrong that an admin should know about, for /admin/alerts (alerts.ts). One document per occurrence: `open` is set
+ * while it lasts and removed when it ends, so at most one open alert exists per `key` (unique partial index).
+ * kind 'mailbox': one mailbox's inbox cannot be read. kind 'outage': a big event, emailed to ADMIN_EMAILS.
+ */
+export type AlertKind = 'mailbox' | 'outage';
+export interface AlertDoc {
+  _id: ObjectId;
+  key: string;
+  kind: AlertKind;
+  severity: 'warning' | 'critical';
+  title: string;
+  detail: string;
+  space?: SpaceKey;
+  accountId?: ObjectId;
+  address?: string;
+  owner?: string;
+  open?: true;
+  openedAt: Date;
+  lastSeenAt: Date;
+  closedAt?: Date;
+  count: number;
+  emailedAt?: Date;
+}
 export interface DomainDoc { _id: string; provider: Provider; mx: string[]; checkedAt: Date }
 export interface ImportDoc {
   _id: ObjectId;

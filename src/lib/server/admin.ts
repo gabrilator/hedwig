@@ -1,4 +1,4 @@
-import type { Db } from 'mongodb';
+import type { Db, ObjectId } from 'mongodb';
 import { cols } from './db';
 import { adminEmails } from './env';
 import { orgSpace, personalSpace } from './scope';
@@ -98,4 +98,37 @@ export async function notifyAdminsOfSignup(db: Db, user: Pick<UserDoc, 'email' |
     } catch { /* the sign-up already happened; the admin page still shows it */ }
   }
   return sent;
+}
+
+/**
+ * Emails sent through Hedwig on every workspace, per UTC day, for /admin/stats. Reads dailyStats (law 5: the same counts
+ * as `events`), over `days` days through the { day } index, plus the mailboxes that sent the most in that time.
+ */
+export async function adminSendStats(db: Db, now = new Date(), days = 30) {
+  const c = cols(db);
+  const first = dayOf(new Date(now.getTime() - (days - 1) * DAY));
+  const [byDay, byAccount] = await Promise.all([
+    c.dailyStats.aggregate<{ _id: string; sent: number; replies: number; bounces: number }>([
+      { $match: { day: { $gte: first } } },
+      { $group: { _id: '$day', sent: { $sum: '$sent' }, replies: { $sum: '$replies' }, bounces: { $sum: '$bounces' } } }
+    ]).toArray(),
+    c.dailyStats.aggregate<{ _id: ObjectId; sent: number; replies: number; bounces: number }>([
+      { $match: { day: { $gte: first } } },
+      { $group: { _id: '$accountId', sent: { $sum: '$sent' }, replies: { $sum: '$replies' }, bounces: { $sum: '$bounces' } } },
+      { $match: { sent: { $gt: 0 } } },
+      { $sort: { sent: -1 } },
+      { $limit: 10 }
+    ]).toArray()
+  ]);
+  const map = new Map(byDay.map((d) => [d._id, d]));
+  const perDay = Array.from({ length: days }, (_, i) => {
+    const day = dayOf(new Date(now.getTime() - (days - 1 - i) * DAY));
+    const d = map.get(day);
+    return { day, sent: d?.sent ?? 0, replies: d?.replies ?? 0, bounces: d?.bounces ?? 0 };
+  });
+  const sumLast = (k: number) => perDay.slice(-k).reduce((a, d) => ({ sent: a.sent + d.sent, replies: a.replies + d.replies, bounces: a.bounces + d.bounces }), { sent: 0, replies: 0, bounces: 0 });
+  const accounts = await c.emailAccounts.find({ _id: { $in: byAccount.map((a) => a._id) } }, { projection: { address: 1 } }).toArray();
+  const addr = new Map(accounts.map((a) => [a._id.toHexString(), a.address]));
+  const mailboxes = byAccount.map((a) => ({ address: addr.get(a._id.toHexString()) ?? 'a removed mailbox', sent: a.sent, replies: a.replies, bounces: a.bounces }));
+  return { perDay, today: sumLast(1), last7: sumLast(7), last30: sumLast(days), mailboxes };
 }

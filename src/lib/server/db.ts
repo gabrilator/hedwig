@@ -1,7 +1,7 @@
 import { MongoClient, type Db } from 'mongodb';
 import { env } from './env';
 import type {
-  AgentDoc, AnnouncementDoc, AnnouncementSendDoc, CampaignDoc, DailyStatDoc, DomainDoc, EmailAccountDoc, EventDoc, FeedTokenDoc, HeartbeatDoc, ImportDoc, InviteDoc,
+  AgentDoc, AlertDoc, AnnouncementDoc, AnnouncementSendDoc, CampaignDoc, DailyStatDoc, DomainDoc, EmailAccountDoc, EventDoc, FeedTokenDoc, HeartbeatDoc, ImportDoc, InviteDoc,
   JobRunDoc, LeadDoc, LlmCallDoc, MediaDoc, MessageDoc, MigrationDoc, OAuthStateDoc, OrgDoc, PasswordResetDoc, PostDoc, SendDoc, SessionDoc,
   SuppressionDoc, UserDoc
 } from './types';
@@ -49,6 +49,7 @@ export function cols(d: Db) {
     media: d.collection<MediaDoc>('media'),
     announcements: d.collection<AnnouncementDoc>('announcements'),
     announcementSends: d.collection<AnnouncementSendDoc>('announcementSends'),
+    alerts: d.collection<AlertDoc>('alerts'),
     agendaJobs: d.collection('agendaJobs')
   };
 }
@@ -115,6 +116,11 @@ export function ensureIndexes(d: Db): Promise<void> {
       c.dailyStats.createIndex({ campaignId: 1, day: 1, stepIndex: 1, accountId: 1 }, { unique: true }),
       c.dailyStats.createIndex({ space: 1, day: 1 }),
       c.dailyStats.createIndex({ accountId: 1, day: 1 }),
+      c.dailyStats.createIndex({ day: 1 }), // /admin/stats: every space's sends per day
+      c.alerts.createIndex({ key: 1 }, { unique: true, partialFilterExpression: { open: true } }), // one open alert per thing
+      c.alerts.createIndex({ openedAt: -1 }),
+      c.alerts.createIndex({ open: 1, kind: 1, openedAt: -1 }),
+      c.alerts.createIndex({ closedAt: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 180 }), // closed ones go after 180 days
       c.suppressions.createIndex({ space: 1, email: 1 }, { unique: true }),
       c.agents.createIndex({ space: 1 }),
       c.agents.createIndex({ space: 1, builtin: 1 }, { unique: true, partialFilterExpression: { builtin: true } }),

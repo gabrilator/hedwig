@@ -4,7 +4,10 @@ import { cols, getDb } from '$lib/server/db';
 import { bool, ctx, num, ownedAccount, plain, str } from '$lib/server/context';
 import { accountCapacity, accountRates7d, DEFAULT_BOUNCE_PAUSE_PCT, domainOf } from '$lib/server/accounts';
 import { enqueue, workerStatus } from '$lib/server/jobs';
-import { microsoftConfigured } from '$lib/server/env';
+import { masterKeyProblem, microsoftConfigured } from '$lib/server/env';
+import { seal } from '$lib/server/crypto';
+import { ImapSmtpProvider } from '$lib/server/mail/imapSmtp';
+import { mailboxBack } from '$lib/server/alerts';
 import { isTimezone, timezoneOptions } from '$lib/server/timezones';
 import { providerFor } from '$lib/server/mail/provider';
 
@@ -52,6 +55,30 @@ export const actions: Actions = {
     if (inUse) return fail(400, { error: `${a.address} is used by ${inUse} active or paused campaign(s). Remove it from them first.` });
     await cols(db).campaigns.updateMany({ accountIds: a._id }, { $pull: { accountIds: a._id } });
     await cols(db).emailAccounts.deleteOne({ _id: a._id });
+    await mailboxBack(db, a._id); // a removed mailbox has nothing left to fix
     return { ok: true, note: `${a.address} removed` };
+  },
+  /**
+   * A disconnected IMAP/SMTP mailbox with its new password: tested first, saved only if both servers accept it. It keeps its
+   * campaigns, limits and read position, goes back to work at once, and its alert ends. Microsoft mailboxes reconnect through
+   * "Connect with Microsoft", which updates the existing one.
+   */
+  reconnect: async ({ request, locals }) => {
+    const c = ctx(locals); const db = await getDb(); const fd = await request.formData(); const a = await ownedAccount(db, c, str(fd, 'id'));
+    if (a.kind !== 'imapSmtp') return fail(400, { error: `${a.address} connects with Microsoft: use "Connect with Microsoft" to reconnect it.` });
+    const keyProblem = masterKeyProblem();
+    if (keyProblem) return fail(400, { error: `${keyProblem} See Setup.` });
+    const imapPass = String(fd.get('imapPass') ?? ''), smtpPass = String(fd.get('smtpPass') ?? '') || imapPass;
+    if (!imapPass) return fail(400, { error: 'Type the mailbox password (or app password).' });
+    const secrets = seal({ imapPass, smtpPass });
+    const r = await new ImapSmtpProvider(db, { ...a, secrets }).test();
+    if (!r.ok) return fail(400, { error: `${a.address} not reconnected: ${r.detail}` });
+    await cols(db).emailAccounts.updateOne({ _id: a._id }, {
+      $set: { secrets, status: 'active' },
+      $unset: { pausedReason: '', 'sync.lastError': '', 'sync.failures': '', 'sync.failingSince': '', 'sync.notifiedAt': '', 'sync.retry': '' }
+    });
+    await mailboxBack(db, a._id);
+    await enqueue(db, 'sync-account', { accountId: a._id.toHexString() });
+    return { ok: true, note: `${a.address} reconnected · reading replies again` };
   }
 };

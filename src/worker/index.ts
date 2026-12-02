@@ -10,6 +10,7 @@ import { withRun } from '../lib/server/jobs';
 import { completeFinishedCampaigns, planAll } from '../lib/server/planner';
 import { reconcileClaims, runSender } from '../lib/server/sender';
 import { backfillInbound, syncAccount, syncAll } from '../lib/server/inbox';
+import { checkBigEvents } from '../lib/server/alerts';
 import { classifyPending } from '../lib/server/agent';
 import { checkDomainDns, detectProvider } from '../lib/server/dns';
 import { rebuildDailyStats } from '../lib/server/stats';
@@ -44,7 +45,8 @@ async function main() {
     await withRun(db, 'inbox-sync', async () => {
       const r = await syncAll(db);
       const ai = r.replies ? await classifyPending(db) : { done: 0, failed: 0 };
-      return { accounts: r.accounts, items: r.items, replies: r.replies, bounces: r.bounces, ooo: r.ooo, ignored: r.ignored, errors: r.errors, labelled: ai.done, labelFailed: ai.failed };
+      const alerted = await checkBigEvents(db);
+      return { accounts: r.accounts, items: r.items, replies: r.replies, bounces: r.bounces, ooo: r.ooo, ignored: r.ignored, errors: r.errors, labelled: ai.done, labelFailed: ai.failed, alerted };
     });
   }, { lockLifetime: 9 * 60_000, concurrency: 1 });
 
