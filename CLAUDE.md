@@ -37,7 +37,7 @@ persona). No company, product, school or domain name is hardwired in the UI, the
    a hard daily cap (`JEV_DAILY_CAP`) stops it. A status a person set is final: the classifier skips that lead until "Label
    again". No drafts, no auto-reply mode. The Agents screen and the agent tools are for `ADMIN_EMAILS` only. (`src/lib/server/agent.ts`)
 10. **One canonical host.** Forms only work where the browser's Origin equals `ORIGIN`; `hooks.server.ts` redirects every other
-   host of ours to `ORIGIN`, except `/t/`, `/u/` and `/health`.
+   host of ours to `ORIGIN`, except `/t/` and `/u/`. There is no public health route: health is on /admin/system.
 11. **Joining a team takes the emailed link.** An invite is a one-time token (only its SHA-256 stored) emailed from the team's
    own space; only the invited address can use it, claimed with one atomic `findOneAndUpdate`. Sign-up and log-in never join
    a team by address. (`src/lib/server/team.ts`)

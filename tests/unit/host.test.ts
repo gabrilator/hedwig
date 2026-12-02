@@ -13,10 +13,11 @@ describe('canonicalRedirect', () => {
     expect(canonicalRedirect('a1b2.203.0.113.7.sslip.io', '/login', '', ORIGIN + '/')).toBe('https://app.example.com/login');
     expect(canonicalRedirect('track.example.com, proxy', '/', '', ORIGIN)).toBe('https://app.example.com/');
   });
-  it('keeps tracking, unsubscribe and health where they are, and never touches local runs', () => {
+  it('keeps tracking and unsubscribe where they are, and never touches local runs', () => {
     expect(canonicalRedirect('track.example.com', '/t/o/abc.gif', '', ORIGIN)).toBeNull();
     expect(canonicalRedirect('track.example.com', '/u/token', '', ORIGIN)).toBeNull();
-    expect(canonicalRedirect('10.0.0.5:3000', '/health', '', ORIGIN)).toBeNull();
+    // There is no public health route any more (health is on /admin/system): it is redirected like any page.
+    expect(canonicalRedirect('10.0.0.5:3000', '/health', '', ORIGIN)).toBe('https://app.example.com/health');
     expect(canonicalRedirect('localhost:3000', '/team', '', ORIGIN)).toBeNull();
     expect(canonicalRedirect('127.0.0.1:5180', '/team', '', ORIGIN)).toBeNull();
     expect(canonicalRedirect('[::1]:3000', '/team', '', ORIGIN)).toBeNull();
@@ -58,7 +59,7 @@ describe('isPublicPath', () => {
     expect(isPublicPath('/feed/a/b/leads.csv')).toBe(false);
   });
   it('keeps the screens behind sign-in and the existing public paths open', () => {
-    for (const p of ['/', '/mcp', '/login', '/signup', '/t/o/x.gif', '/u/tok', '/health', '/oauth/token', '/.well-known/oauth-protected-resource/mcp']) expect(isPublicPath(p)).toBe(true);
-    for (const p of ['/setup', '/campaigns', '/inbox', '/admin', '/oauth/authorize']) expect(isPublicPath(p)).toBe(false);
+    for (const p of ['/', '/mcp', '/login', '/signup', '/t/o/x.gif', '/u/tok', '/oauth/token', '/.well-known/oauth-protected-resource/mcp']) expect(isPublicPath(p)).toBe(true);
+    for (const p of ['/setup', '/campaigns', '/inbox', '/admin', '/admin/system', '/health', '/oauth/authorize']) expect(isPublicPath(p)).toBe(false);
   });
 });

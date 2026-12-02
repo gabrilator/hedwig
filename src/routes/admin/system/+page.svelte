@@ -10,7 +10,7 @@
 <svelte:head><title>System · Admin · Hedwig</title></svelte:head>
 
 <div class="top">
-  <div><h1 class="disp">Admin</h1><div class="sub">what the worker is doing, and anything stuck</div></div>
+  <div><h1 class="disp">Admin</h1><div class="sub">health: the database, what the worker is doing, and anything stuck</div></div>
   <a class="btn sm" href="/admin/system" data-sveltekit-reload>Refresh</a>
 </div>
 <AdminTabs />
@@ -19,6 +19,7 @@
 {#if form?.ok}<div class="flash">{form.ok}</div>{/if}
 
 <div class="kpis">
+  <div class="kpi" class:warn={data.database.pingMs > 500}><div class="lbl">Database</div><div class="v">Up</div><div class="s">answered a ping in {data.database.pingMs} ms</div></div>
   <div class="kpi" class:warn={!data.worker.alive}><div class="lbl">Worker</div><div class="v">{data.worker.alive ? 'Up' : 'Down'}</div><div class="s">last heartbeat {data.worker.heartbeatSec ?? '–'} s ago{data.worker.version ? ` · v${data.worker.version}` : ''}</div></div>
   <div class="kpi" class:warn={data.locks.some((l) => l.stale)}><div class="lbl">Locks held</div><div class="v num">{data.locks.length}</div><div class="s">{data.locks.filter((l) => l.stale).length} left by a stopped process</div></div>
   <div class="kpi" class:warn={data.mailboxes.length > 0}><div class="lbl">Mailboxes failing</div><div class="v num">{data.mailboxes.length}</div><div class="s">inbox cannot be read</div></div>

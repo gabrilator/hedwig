@@ -42,8 +42,9 @@ The blog lives at `/blog` once an admin publishes a post on `/admin/blog`. Posts
 `/sitemap.xml`, `/robots.txt`, `/llms.txt` and `/blog/rss.xml` list them. Where a sign-up came from is read from the link
 (`?ref=` or `utm_source`) or the referring site and shown on `/admin`.
 
-`/health` answers `{"ok":true,"db":true,"worker":{"alive":true}}` when everything runs. The Setup screen shows the worker's
-heartbeat; the Agents screen (admins only) shows Jev's calls, cap and last error.
+There is no public health route. Admins (ADMIN_EMAILS) see the database, the worker, its jobs and anything stuck on
+`/admin/system`; an outside uptime check can watch `/login`, which answers 200 while the web server runs.
+The Setup screen shows the worker's heartbeat; the Agents screen (admins only) shows Jev's calls, cap and last error.
 
 ## Run it on your laptop
 

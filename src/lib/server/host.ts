@@ -1,10 +1,10 @@
 /**
  * Hedwig may answer on several hosts (the app domain, the tracking domain, a platform-provided preview address), but SvelteKit only
  * accepts form posts whose Origin matches ORIGIN. A page opened on any other host shows "Cross-site POST form submissions
- * are forbidden" on its first form. So: anything that is not tracking or health, requested on a host that is not ORIGIN's,
+ * are forbidden" on its first form. So: anything that is not tracking or unsubscribe, requested on a host that is not ORIGIN's,
  * is redirected to the same path on ORIGIN. Local runs (localhost, 127.0.0.1) are left alone.
  */
-const KEEP = [/^\/t\//, /^\/u\//, /^\/health$/];
+const KEEP = [/^\/t\//, /^\/u\//];
 
 /** The URL to redirect to, or null when the request is already on the right host (or must stay where it is). */
 export function canonicalRedirect(hostHeader: string | null | undefined, path: string, search: string, origin: string | null | undefined): string | null {
@@ -20,8 +20,8 @@ export function canonicalRedirect(hostHeader: string | null | undefined, path: s
   return `${origin.replace(/\/$/, '')}${path}${search}`;
 }
 
-/** Paths open without a session: the home page, MCP and its OAuth endpoints, sign-in, team join links, tracking, unsubscribe, health, the results feed. */
-const PUBLIC = [/^\/$/, /^\/mcp$/, /^\/oauth\/(token|register|revoke)$/, /^\/\.well-known\/oauth-(authorization-server|protected-resource)(\/mcp)?$/, /^\/login$/, /^\/signup$/, /^\/forgot$/, /^\/reset\/[A-Za-z0-9_-]+$/, /^\/blog(\/[a-z0-9-]+)?$/, /^\/blog\/rss\.xml$/, /^\/media\/[a-f0-9]{24}\.[a-z]+$/, /^\/(sitemap\.xml|robots\.txt|llms\.txt)$/,/^\/join\/[A-Za-z0-9_-]+$/, /^\/t\//, /^\/u\//, /^\/health$/, /^\/favicon\.svg$/, /^\/feed\/[^/]+\/(leads|daily)\.csv$/];
+/** Paths open without a session: the home page, MCP and its OAuth endpoints, sign-in, team join links, tracking, unsubscribe, the results feed. */
+const PUBLIC = [/^\/$/, /^\/mcp$/, /^\/oauth\/(token|register|revoke)$/, /^\/\.well-known\/oauth-(authorization-server|protected-resource)(\/mcp)?$/, /^\/login$/, /^\/signup$/, /^\/forgot$/, /^\/reset\/[A-Za-z0-9_-]+$/, /^\/blog(\/[a-z0-9-]+)?$/, /^\/blog\/rss\.xml$/, /^\/media\/[a-f0-9]{24}\.[a-z]+$/, /^\/(sitemap\.xml|robots\.txt|llms\.txt)$/,/^\/join\/[A-Za-z0-9_-]+$/, /^\/t\//, /^\/u\//, /^\/favicon\.svg$/, /^\/feed\/[^/]+\/(leads|daily)\.csv$/];
 export const isPublicPath = (path: string): boolean => PUBLIC.some((re) => re.test(path));
 
 const FORM_CT = /^(application\/x-www-form-urlencoded|multipart\/form-data|text\/plain)\b/i;

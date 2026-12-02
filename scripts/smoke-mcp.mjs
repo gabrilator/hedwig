@@ -14,7 +14,7 @@ let logs = ''; child.stdout.on('data', b => { logs += b; }); child.stderr.on('da
 const fetchLocal = (path, options) => fetch(origin + path, { redirect: 'manual', ...options });
 try {
   let ready = false;
-  for (let i = 0; i < 100; i++) { try { if ((await fetchLocal('/health')).ok) { ready = true; break; } } catch {} await new Promise(r => setTimeout(r, 100)); }
+  for (let i = 0; i < 100; i++) { try { if ((await fetchLocal('/login')).ok) { ready = true; break; } } catch {} await new Promise(r => setTimeout(r, 100)); }
   assert.ok(ready, 'Web server did not start');
   const denied = await fetchLocal('/mcp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
   assert.equal(denied.status, 401); assert.match(denied.headers.get('www-authenticate'), /oauth-protected-resource\/mcp/);

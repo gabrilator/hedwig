@@ -13,6 +13,10 @@ const DAY = 864e5;
 export async function systemOverview(db: Db, now = new Date()) {
   const c = cols(db);
   const since = new Date(now.getTime() - DAY);
+  // The database answers: how long one ping takes (what the public health route used to report).
+  const pingStart = Date.now();
+  await db.command({ ping: 1 });
+  const pingMs = Date.now() - pingStart;
   const [worker, runs, wsLocks, campLocks, mailboxes, stuck, failedToday, slow] = await Promise.all([
     workerStatus(db),
     c.jobRuns.aggregate<{ _id: string; runs: number; failed: number; avgMs: number; maxMs: number; last: Date; lastOk: boolean; lastError: string | null; running: number }>([
@@ -39,6 +43,7 @@ export async function systemOverview(db: Db, now = new Date()) {
   const who = new Map((await c.users.find({ _id: { $in: [...new Set(slow.map((s: any) => s.userId))] } }, { projection: { email: 1 } }).toArray()).map((u) => [u._id.toHexString(), u.email]));
   const age = (d: Date | undefined | null) => (d ? now.getTime() - new Date(d).getTime() : null);
   return {
+    database: { pingMs },
     worker: { alive: !worker.stale, heartbeatSec: worker.ageSec, version: worker.heartbeat?.version ?? null, host: worker.heartbeat?.host ?? null },
     schedule: worker.jobs.map((j: any) => ({
       name: j.name, every: j.repeatInterval, nextRunAt: j.nextRunAt ?? null, lastFinishedAt: j.lastFinishedAt ?? null,
