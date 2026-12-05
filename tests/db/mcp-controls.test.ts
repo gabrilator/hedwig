@@ -35,7 +35,7 @@ async function fixture(scope = space) {
   await cols(db).emailAccounts.insertOne({ _id: accountId, space: scope, ownerUserId: userId, address: `${accountId}@example.com`, fromName: 'Sender', kind: 'imapSmtp', status: 'active', dailyLimit: 30, ramp: { enabled: false, startedAt: new Date() }, secrets: 'do-not-expose', sync: { deltaLink: 'secret-cursor' }, createdAt: new Date() });
   await cols(db).campaigns.insertOne(cp);
   await cols(db).leads.insertOne({ _id: leadId, space: scope, campaignId: cp._id, email: `${leadId}@example.com`, domain: 'example.com', vars: { firstName: 'Alex' }, status: 'queued', currentStep: 0, provider: 'unknown', createdAt: new Date() });
-  await cols(db).heartbeat.updateOne({ _id: 'worker' }, { $set: { at: new Date(), version: 'test', pid: 0, host: 'test' } }, { upsert: true });
+  await cols(db).heartbeat.updateOne({ _id: 'test-worker' }, { $set: { at: new Date(), version: 'test', pid: 0, host: 'test' } }, { upsert: true });
   return { cp, accountId, leadId, campaignId: cp._id.toHexString() };
 }
 beforeAll(async () => { db = await getDb(); await db.dropDatabase(); await ensureIndexes(db); await cols(db).users.insertOne({ _id: userId, email: 'owner@example.com', name: 'Owner', passwordHash: 'private-hash', createdAt: new Date() }); });

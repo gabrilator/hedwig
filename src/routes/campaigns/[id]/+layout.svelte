@@ -39,6 +39,9 @@
 {#if data.campaign.status === 'draft' && data.problems.length}
   <div class="note" style="margin-bottom:16px"><b>Before this campaign can go live:</b> {data.problems.join(' ')}</div>
 {/if}
+{#if data.campaign.status === 'paused' && data.campaign.pausedBy === 'hedwig'}
+  <div class="flash err" style="margin-bottom:16px">Paused by Hedwig: {data.campaign.pausedReason} Its planned emails were cancelled. Reconnect a mailbox on Mailboxes, then Resume.</div>
+{/if}
 <div class="tabs">
   {#each tabs as t}<a href="/campaigns/{data.campaign._id}/{t}" class:on={cur === t}>{t}</a>{/each}
 </div>

@@ -4,6 +4,7 @@ import { ObjectId, type Db } from 'mongodb';
 import { cols } from './db';
 import { activationProblems, leadCounts, newCampaign, SENDABLE } from './campaigns';
 import { campaignFor, objectId, OperationError, withCampaignEdit, type Actor } from './operations';
+import { campaignResumed } from './mailboxHealth';
 import { isTimezone } from './timezones';
 import { buildStepMail } from './sender';
 import { sanitizeBody } from './sanitize';
@@ -56,7 +57,7 @@ export async function readiness(db: Db, campaign: CampaignDoc) {
   if (campaign.steps.some(s => !s.body.trim())) problems.push('Every step needs a body.');
   const accounts = await c.emailAccounts.find({ _id: { $in: campaign.accountIds }, space: campaign.space, status: 'active' }).toArray();
   if (!accounts.length) problems.push('No active sending mailbox in this workspace.');
-  const hb = await c.heartbeat.findOne({ _id: 'worker' });
+  const hb = await c.heartbeat.findOne({}, { sort: { at: -1 } }); // any worker process that beat recently
   if (!hb || Date.now() - hb.at.getTime() > HEARTBEAT_STALE_SEC * 1000) problems.push('The worker is offline or its heartbeat is stale.');
   if (await c.sends.findOne({ campaignId: campaign._id, $or: [{ status: { $in: ['claimed', 'unknown'] } }, { inFlight: true }, { status: 'planned', ids: { $exists: true } }] })) problems.push('A send is still in flight or awaiting reconciliation.');
   const missing = new Set<string>();
@@ -146,7 +147,8 @@ export async function startCampaign(db: Db, actor: Actor, id: string) {
     if (fresh.status === 'active') return { id, status: 'active' };
     const ready = await readiness(db, fresh);
     if (ready.problems.length) throw new OperationError('not_ready', ready.problems.join(' '));
-    await cols(db).campaigns.updateOne({ _id: campaign._id }, { $set: { status: 'active', updatedAt: new Date(), startedAt: fresh.startedAt ?? new Date() } });
+    await cols(db).campaigns.updateOne({ _id: campaign._id }, { $set: { status: 'active', updatedAt: new Date(), startedAt: fresh.startedAt ?? new Date() }, $unset: { pausedBy: '', pausedReason: '', pausedAt: '' } });
+    if (fresh.pausedBy) await campaignResumed(db, campaign._id);
     return { id, status: 'active' };
   }, true);
 }

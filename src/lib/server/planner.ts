@@ -2,6 +2,7 @@ import { withCampaignEdit, OperationError } from './operations';
 import { DateTime } from 'luxon';
 import { ObjectId, type Db } from 'mongodb';
 import { cols } from './db';
+import { pauseLocked } from './mailboxHealth';
 import { accountCapacity } from './accounts';
 import { randomToken } from './crypto';
 import type { CampaignDoc, ScheduleSpec, SendDoc } from './types';
@@ -71,7 +72,8 @@ async function planLocked(db: Db, campaign: CampaignDoc, now: Date, rnd?: () => 
   if (!w.open) return { planned: 0, reason: w.reason };
   if (!campaign.steps.length) return { planned: 0, reason: 'no steps' };
   const accounts = await c.emailAccounts.find({ _id: { $in: campaign.accountIds }, space: campaign.space, status: 'active' }).toArray();
-  if (!accounts.length) return { planned: 0, reason: 'no active mailbox' };
+  // No working mailbox: Hedwig pauses the campaign and tells its owner, instead of finding nothing to send every minute.
+  if (!accounts.length) return { planned: 0, reason: (await pauseLocked(db, campaign, now)) ? 'paused: no working mailbox' : 'no active mailbox' };
 
   const todayCount = await c.sends.countDocuments({ campaignId: campaign._id, status: { $in: ['planned', 'claimed', 'sent'] }, dueAt: { $gte: w.dayStart, $lte: w.dayEnd } });
   let remaining = campaign.dailyLimit - todayCount;

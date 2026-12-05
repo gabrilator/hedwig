@@ -4,8 +4,10 @@ Everything needed to run Hedwig on your own server. The short version is in the 
 
 ## Deploy
 
-Hedwig is one Node service plus MongoDB. The web server and the worker run as two processes; `npm start` runs both in one
-container, which is the simplest setup. Run exactly one worker: it is the only scheduler.
+Hedwig is one Node service plus MongoDB. The web server and the workers run as separate processes; `npm start` runs the
+web server and `HEDWIG_WORKERS` workers (default 2) in one container, which is the simplest setup. The workers share the
+work through claims in MongoDB, so more than one can run, in one container or in several; when one stops, the others
+carry on.
 
 **Docker Compose** (app + MongoDB, the quickest self-hosted way):
 

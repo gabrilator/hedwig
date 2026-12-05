@@ -139,6 +139,11 @@ export function ensureIndexes(d: Db): Promise<void> {
       c.posts.createIndex({ slug: 1 }, { unique: true }),
       c.announcements.createIndex({ createdAt: -1 }),
       d.collection('slowNavs').createIndex({ at: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 7 }), // slow page changes, /admin/system
+      c.emailAccounts.createIndex({ status: 1, 'sync.dueAt': 1 }), // lanes: the inbox round most overdue
+      c.sends.createIndex({ sentAt: 1 }, { partialFilterExpression: { sentAt: { $exists: true } } }), // System tab: sends by hour, how late
+      d.collection('mailRounds').createIndex({ at: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 8 }), // each mailbox round, /admin/system
+      d.collection('mailRounds').createIndex({ side: 1, at: -1 }),
+      d.collection('workerEvents').createIndex({ at: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 14 }), // the System tab's event log
       c.announcementSends.createIndex({ announcementId: 1, status: 1 }),
       c.posts.createIndex({ status: 1, publishedAt: -1 }),
       c.media.createIndex({ createdAt: -1 })

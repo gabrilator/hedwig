@@ -11,7 +11,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
   const p = url.searchParams;
   const query: AlertQuery = {
     state: pick(p.get('state'), ['open', 'closed', 'all'] as const, 'all'),
-    kind: pick(p.get('kind'), ['mailbox', 'outage', 'all'] as const, 'all'),
+    kind: pick(p.get('kind'), ['mailbox', 'campaign', 'outage', 'all'] as const, 'all'),
     sort: pick(p.get('sort'), ['newest', 'oldest', 'lastSeen'] as const, 'newest'),
     q: (p.get('q') ?? '').trim()
   };

@@ -5,7 +5,9 @@ import { withCampaignEdit, withWorkspaceEdit, OperationError } from './operation
 import { dayStartFor, effectiveDailyLimit, sentToday } from './accounts';
 import { SENDABLE } from './campaigns';
 import { providerFor } from './mail/provider';
-import type { SentInfo } from './mail/types';
+import type { SendSession, SentInfo } from './mail/types';
+import { MailStageError, isMailboxFailure } from './mail/errors';
+import { recordMailboxFailure, recordMailboxWorking } from './mailboxHealth';
 import { escapeHtml, htmlToText, looksLikeHtml, renderTemplate, textToHtml, wrapEmailHtml } from './render';
 import { recordEvent } from './stats';
 import { pixelUrl, unsubUrl } from './tracking';
@@ -46,64 +48,120 @@ export function buildStepMail(campaign: CampaignDoc, stepIndex: number, lead: Pi
 
 export interface SenderCounts { sent: number; failed: number; skipped: number; [k: string]: number }
 
-/** Claims due sends one at a time (atomic), sends, records. A crash between provider and record is repaired by reconcileClaims. */
-export async function runSender(db: Db, now: Date, opts: { maxPerTick: number } = { maxPerTick: 60 }): Promise<SenderCounts> {
+export interface MailboxSendResult {
+  sent: number; failed: number; skipped: number;
+  /** why the run ended early: the mailbox's server failed, a lock was busy, or another worker took the mailbox */
+  stoppedBy?: 'mailbox' | 'busy' | 'lease';
+  mailboxError?: { stage: string; reply: string };
+}
+
+/**
+ * Sends the due emails of one mailbox, oldest first, over one session (one SMTP connection, or one token). Each email
+ * is claimed atomically under its campaign's lock, then sent, then recorded; a crash between provider and record is
+ * repaired by reconcileClaims. A failure of the mailbox itself (it cannot connect or log in) ends the run and is
+ * recorded on the mailbox (mailboxHealth.ts); a failure of one email (a rejected address) only retries that email.
+ * `renew` keeps the lane's claim on the mailbox and ends the run when another worker has it.
+ */
+export async function sendFromMailbox(db: Db, account: EmailAccountDoc, now: Date, opts: { max?: number; budgetMs?: number; worker?: string; renew?: () => Promise<boolean> } = {}): Promise<MailboxSendResult> {
   const c = cols(db);
-  const counts: SenderCounts = { sent: 0, failed: 0, skipped: 0 };
-  const blockedSpaces = new Set<string>();
-  for (let i = 0; i < opts.maxPerTick; i++) {
-    const candidate = await c.sends.findOne({ status: 'planned', dueAt: { $lte: now }, space: { $nin: [...blockedSpaces] } }, { sort: { dueAt: 1 } });
-    if (!candidate) break;
-    let send: SendDoc | null = null;
-    try {
-      send = await withCampaignEdit(db, candidate.campaignId, async (campaign) => {
-        if (campaign.status !== 'active') {
-          await c.sends.updateOne({ _id: candidate._id, status: 'planned', ids: { $exists: false } }, { $set: { status: 'cancelled', reason: 'campaign not active' } });
-          return null;
-        }
-        return c.sends.findOneAndUpdate({ _id: candidate._id, status: 'planned' },
-          { $set: { status: 'claimed', claimedAt: new Date(), inFlight: true }, $inc: { attempt: 1 } }, { returnDocument: 'after' });
-      }, true, 0);
-    } catch (e) {
-      if (!(e instanceof OperationError)) throw e;
-      if (e.code === 'not_found') await c.sends.updateOne({ _id: candidate._id, status: 'planned' }, { $set: { status: 'cancelled', reason: 'campaign missing' } });
-      else blockedSpaces.add(candidate.space);
-      counts.skipped++; continue;
-    }
-    if (!send) { counts.skipped++; continue; }
-    const cancel = async (reason: string) => { await c.sends.updateOne({ _id: send._id }, { $set: { status: 'cancelled', reason } }); counts.skipped++; };
-    try {
-      const [campaign, lead, account] = await Promise.all([
-        c.campaigns.findOne({ _id: send.campaignId }), c.leads.findOne({ _id: send.leadId }), c.emailAccounts.findOne({ _id: send.accountId })
-      ]);
-      if (!campaign || campaign.status !== 'active') { await cancel('campaign not active'); continue; }
-      if (!lead || !SENDABLE.includes(lead.status) || lead.currentStep !== send.stepIndex) { await cancel('lead no longer due for this step'); continue; }
-      if (!account || account.space !== campaign.space || !campaign.accountIds.some(id => id.equals(account._id)) || account.status !== 'active') { await cancel('mailbox not active'); continue; }
-      if (await c.suppressions.findOne({ space: lead.space, email: lead.email })) { await cancel('address is on the suppression list'); continue; }
-      const limit = effectiveDailyLimit(account, now);
-      if ((await sentToday(db, account._id, dayStartFor(account, now, campaign.schedule.timezone))) >= limit) {
-        await c.sends.updateOne({ _id: send._id }, { $set: { status: 'planned', dueAt: new Date(now.getTime() + 30 * 60_000) } });
-        counts.skipped++;
-        continue;
+  const counts: MailboxSendResult = { sent: 0, failed: 0, skipped: 0 };
+  const max = opts.max ?? 60;
+  const until = Date.now() + (opts.budgetMs ?? 90_000);
+  if (account.status !== 'active') {
+    const r = await c.sends.updateMany({ accountId: account._id, status: 'planned', dueAt: { $lte: now }, ids: { $exists: false } }, { $set: { status: 'cancelled', reason: 'mailbox not active' } });
+    counts.skipped += r.modifiedCount;
+    return counts;
+  }
+  let session: SendSession | null = null;
+  try {
+    for (let i = 0; i < max && Date.now() < until; i++) {
+      if (opts.renew && !(await opts.renew())) { counts.stoppedBy = 'lease'; break; }
+      const candidate = await c.sends.findOne({ status: 'planned', accountId: account._id, dueAt: { $lte: now } }, { sort: { dueAt: 1 } });
+      if (!candidate) break;
+      let send: SendDoc | null = null;
+      try {
+        send = await withCampaignEdit(db, candidate.campaignId, async (campaign) => {
+          if (campaign.status !== 'active') {
+            await c.sends.updateOne({ _id: candidate._id, status: 'planned', ids: { $exists: false } }, { $set: { status: 'cancelled', reason: 'campaign not active' } });
+            return null;
+          }
+          return c.sends.findOneAndUpdate({ _id: candidate._id, status: 'planned' },
+            { $set: { status: 'claimed', claimedAt: new Date(), inFlight: true }, $inc: { attempt: 1 } }, { returnDocument: 'after' });
+        }, true, 3000);
+      } catch (e) {
+        if (!(e instanceof OperationError)) throw e;
+        if (e.code === 'not_found') { await c.sends.updateOne({ _id: candidate._id, status: 'planned' }, { $set: { status: 'cancelled', reason: 'campaign missing' } }); counts.skipped++; continue; }
+        counts.skipped++; counts.stoppedBy = 'busy'; break;
       }
-      const built = buildStepMail(campaign, send.stepIndex, lead, send);
-      const provider = providerFor(db, account);
-      const thread = send.stepIndex > 0 && lead.thread ? { internetMessageId: lead.thread.internetMessageId, conversationId: lead.thread.conversationId } : undefined;
-      const info = await provider.send(
-        { to: lead.email, toName: lead.vars.contactPerson ?? lead.vars.firstName, subject: built.subject, text: built.text, html: built.html, sendId: send._id.toHexString(), headers: built.headers },
-        thread,
-        async (ids) => { await c.sends.updateOne({ _id: send._id }, { $set: { ids, subject: built.subject } }); }
-      );
-      await afterSent(db, campaign, lead, send, account, info, built.subject, built.text, new Date());
-      counts.sent++;
-    } catch (e: any) {
-      const message = String(e?.message ?? e).slice(0, 600);
-      const prepared = await c.sends.findOne({ _id: send._id, ids: { $exists: true } });
-      if (prepared) { await c.sends.updateOne({ _id: send._id }, { $set: { status: 'claimed', error: message } }); }
-      else if (send.attempt < 3) await c.sends.updateOne({ _id: send._id }, { $set: { status: 'planned', dueAt: new Date(Date.now() + send.attempt * 5 * 60_000), error: message } });
-      else await c.sends.updateOne({ _id: send._id }, { $set: { status: 'failed', error: message } });
-      counts.failed++;
-    } finally { await c.sends.updateOne({ _id: send._id }, { $unset: { inFlight: '' } }); }
+      if (!send) { counts.skipped++; continue; }
+      const claimed = send;
+      const cancel = async (reason: string) => { await c.sends.updateOne({ _id: claimed._id }, { $set: { status: 'cancelled', reason } }); counts.skipped++; };
+      let fresh: EmailAccountDoc | null = account;
+      try {
+        const [campaign, lead, acc] = await Promise.all([
+          c.campaigns.findOne({ _id: claimed.campaignId }), c.leads.findOne({ _id: claimed.leadId }), c.emailAccounts.findOne({ _id: claimed.accountId })
+        ]);
+        fresh = acc;
+        if (!campaign || campaign.status !== 'active') { await cancel('campaign not active'); continue; }
+        if (!lead || !SENDABLE.includes(lead.status) || lead.currentStep !== claimed.stepIndex) { await cancel('lead no longer due for this step'); continue; }
+        if (!acc || acc.space !== campaign.space || !campaign.accountIds.some(id => id.equals(acc._id)) || acc.status !== 'active') { await cancel('mailbox not active'); continue; }
+        if (await c.suppressions.findOne({ space: lead.space, email: lead.email })) { await cancel('address is on the suppression list'); continue; }
+        const limit = effectiveDailyLimit(acc, now);
+        if ((await sentToday(db, acc._id, dayStartFor(acc, now, campaign.schedule.timezone))) >= limit) {
+          await c.sends.updateOne({ _id: claimed._id }, { $set: { status: 'planned', dueAt: new Date(now.getTime() + 30 * 60_000) } });
+          counts.skipped++;
+          continue;
+        }
+        const built = buildStepMail(campaign, claimed.stepIndex, lead, claimed);
+        session ??= providerFor(db, acc).sendSession();
+        const thread = claimed.stepIndex > 0 && lead.thread ? { internetMessageId: lead.thread.internetMessageId, conversationId: lead.thread.conversationId } : undefined;
+        const info = await session.send(
+          { to: lead.email, toName: lead.vars.contactPerson ?? lead.vars.firstName, subject: built.subject, text: built.text, html: built.html, sendId: claimed._id.toHexString(), headers: built.headers },
+          thread,
+          async (ids) => { await c.sends.updateOne({ _id: claimed._id }, { $set: { ids, subject: built.subject } }); }
+        );
+        await afterSent(db, campaign, lead, claimed, acc, info, built.subject, built.text, new Date());
+        counts.sent++;
+      } catch (e: any) {
+        const message = String(e?.message ?? e).slice(0, 600);
+        // Failing to connect or log in to SMTP means the email never left, ids or not: it can go back in line at once.
+        const neverLeft = e instanceof MailStageError && (fresh ?? account).kind !== 'microsoft' && (e.stage === 'connect' || e.stage === 'login');
+        const prepared = !neverLeft && await c.sends.findOne({ _id: claimed._id, ids: { $exists: true } });
+        if (prepared) { await c.sends.updateOne({ _id: claimed._id }, { $set: { status: 'claimed', error: message } }); }
+        else if (claimed.attempt < 3) await c.sends.updateOne({ _id: claimed._id }, { $set: { status: 'planned', dueAt: new Date(Date.now() + claimed.attempt * 5 * 60_000), error: message }, $unset: { ids: '' } });
+        else await c.sends.updateOne({ _id: claimed._id }, { $set: { status: 'failed', error: message } });
+        counts.failed++;
+        if (isMailboxFailure(e)) {
+          counts.stoppedBy = 'mailbox';
+          counts.mailboxError = { stage: e?.stage ?? 'send', reply: String(e?.reply ?? message).slice(0, 300) };
+          await recordMailboxFailure(db, fresh ?? account, e, 'send', new Date(), opts.worker ?? '');
+          break;
+        }
+      } finally { await c.sends.updateOne({ _id: claimed._id }, { $unset: { inFlight: '' } }); }
+    }
+  } finally { if (session) await session.close(); }
+  // Emails left this mailbox after a sending failure: the sending side works again.
+  if (counts.sent && account.sync?.sendFailing && counts.stoppedBy !== 'mailbox') await recordMailboxWorking(db, account, new Date(), opts.worker ?? '');
+  return counts;
+}
+
+/**
+ * Sends every due email now, in this process, mailbox after mailbox (lanes.ts runs the same claims in every worker, all
+ * the time). At most `maxPerTick` emails are tried.
+ */
+export async function runSender(db: Db, now: Date, opts: { maxPerTick: number } = { maxPerTick: 60 }): Promise<SenderCounts> {
+  const { claimSend, releaseSend } = await import('./lanes');
+  const worker = `inline-${process.pid}`;
+  const counts: SenderCounts = { sent: 0, failed: 0, skipped: 0 };
+  const seen = new Set<string>();
+  while (counts.sent + counts.failed + counts.skipped < opts.maxPerTick) {
+    const account = await claimSend(db, worker, now, { skipIds: [...seen] });
+    if (!account) break;
+    seen.add(account._id.toHexString());
+    let r: MailboxSendResult | null = null;
+    try { r = await sendFromMailbox(db, account, now, { max: opts.maxPerTick - (counts.sent + counts.failed + counts.skipped), worker }); }
+    finally { await releaseSend(db, account._id, worker); }
+    counts.sent += r.sent; counts.failed += r.failed; counts.skipped += r.skipped;
   }
   return counts;
 }

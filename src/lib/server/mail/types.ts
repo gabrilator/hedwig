@@ -32,15 +32,29 @@ export interface InboundFull extends InboundItem {
 }
 export interface SyncState { deltaLink?: string; lastUid?: number; uidValidity?: number; baselineDone?: boolean }
 
+/** A run of sends from one mailbox over one connection (SMTP) or one token (Graph). Close it when the run ends. */
+export interface SendSession {
+  send(mail: OutboundMail, thread?: ThreadRef, onPrepared?: (ids: SentInfo) => Promise<void>): Promise<SentInfo>;
+  close(): Promise<void>;
+}
+
+export interface InboxRound { items: InboundItem[]; full: Map<string, InboundFull>; state: SyncState }
+
 export interface MailProvider {
   kind: 'microsoft' | 'imapSmtp';
   /** Connect both directions and describe what was found. Never throws; returns ok:false with detail. */
   test(): Promise<{ ok: boolean; detail: string }>;
-  /** Send inside a thread when `thread` is given (follow-ups), else a new conversation. */
+  /** Send inside a thread when `thread` is given (follow-ups), else a new conversation. One email, its own connection. */
   send(mail: OutboundMail, thread?: ThreadRef, onPrepared?: (ids: SentInfo) => Promise<void>): Promise<SentInfo>;
-  /** New inbox items since state. With baseline=true, only records the current position and returns nothing. */
-  fetchNew(state: SyncState, opts: { baseline: boolean }): Promise<{ items: InboundItem[]; state: SyncState }>;
-  getMessage(providerId: string): Promise<InboundFull>;
+  /** Several sends from this mailbox over one connection. */
+  sendSession(): SendSession;
+  /** Logs in to the sending side without sending anything; throws a MailStageError when it cannot. */
+  checkSend(): Promise<void>;
+  /**
+   * One inbox round in one session: the items that arrived since `state`, and the full message of each item whose id
+   * `pick` returns. With baseline=true it only records the current position and returns nothing.
+   */
+  readInbox(state: SyncState, opts: { baseline: boolean }, pick: (items: InboundItem[]) => Promise<string[]>): Promise<InboxRound>;
   /** Did this message leave the mailbox? (Sent folder lookup, for the reconciler.) */
   findSent(internetMessageId: string): Promise<{ found: boolean; sentAt?: Date }>;
 }

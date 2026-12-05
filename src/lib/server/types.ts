@@ -149,9 +149,21 @@ export interface EmailAccountDoc {
     deltaLink?: string; lastUid?: number; uidValidity?: number; lastSyncAt?: Date; lastError?: string; baselineDone?: boolean;
     /** inbox rounds failed in a row, since when, and when the owner was emailed about it; all cleared by the next good round */
     failures?: number; failingSince?: Date; notifiedAt?: Date;
-    /** marked not working for a reason other than its login: the worker tries it again once an hour */
+    /** marked not working for a reason other than its login: the worker tries it again on its own (mailboxHealth.ts) */
     retry?: boolean;
+    /** when the next inbox round is due; absent means now */
+    dueAt?: Date;
+    /** the worker reading this inbox now, and until when its claim holds (lanes.ts) */
+    leaseUntil?: Date; leaseBy?: string;
+    /** the last round that worked, and how long the last round took */
+    lastOkAt?: Date; lastMs?: number;
+    /** the last failure: inbox or sending, the step, how long the round had run, the server's words */
+    lastFail?: { side: 'inbox' | 'send'; stage: string; ms: number; reply: string; at: Date };
+    /** the last failure was on the sending side: each round also logs in to send until that works */
+    sendFailing?: boolean;
   };
+  /** the worker sending from this mailbox now, and until when its claim holds (lanes.ts) */
+  sendLease?: { until: Date; by: string };
   dns?: DnsResult;
   createdAt: Date;
 }
@@ -195,6 +207,10 @@ export interface CampaignDoc {
   createdAt: Date;
   updatedAt: Date;
   startedAt?: Date;
+  /** set when Hedwig paused it (none of its mailboxes worked); cleared when the owner starts it again */
+  pausedBy?: 'hedwig';
+  pausedReason?: string;
+  pausedAt?: Date;
 }
 
 export type LeadStatus =
@@ -396,13 +412,14 @@ export interface JobRunDoc {
   error?: string;
   note?: string;
 }
-export interface HeartbeatDoc { _id: string; at: Date; version: string; pid: number; host: string }
+export interface HeartbeatDoc { _id: string; at: Date; version: string; pid: number; host: string; startedAt?: Date; lanes?: { inbox: number; send: number }; stopping?: boolean }
 /**
  * Something wrong that an admin should know about, for /admin/alerts (alerts.ts). One document per occurrence: `open` is set
  * while it lasts and removed when it ends, so at most one open alert exists per `key` (unique partial index).
- * kind 'mailbox': one mailbox's inbox cannot be read. kind 'outage': a big event, emailed to ADMIN_EMAILS.
+ * kind 'mailbox': one mailbox cannot be read or cannot send. kind 'campaign': a campaign Hedwig paused because none of its
+ * mailboxes works. kind 'outage': a big event, emailed to ADMIN_EMAILS.
  */
-export type AlertKind = 'mailbox' | 'outage';
+export type AlertKind = 'mailbox' | 'outage' | 'campaign';
 export interface AlertDoc {
   _id: ObjectId;
   key: string;

@@ -6,7 +6,7 @@ import { closeDb, cols, ensureIndexes, getDb } from '../../src/lib/server/db';
 import { seal } from '../../src/lib/server/crypto';
 import { personalSpace } from '../../src/lib/server/scope';
 import { ImapSmtpProvider } from '../../src/lib/server/mail/imapSmtp';
-import { RETRY_FAILED_MAILBOX_MS, describeSyncError, recordSyncFailure, syncAccount, syncAll } from '../../src/lib/server/inbox';
+import { describeSyncError, recordSyncFailure, syncAccount, syncAll } from '../../src/lib/server/inbox';
 import * as providerMod from '../../src/lib/server/mail/provider';
 import * as systemMailMod from '../../src/lib/server/systemMail';
 import { BIG_OUTAGE_MAILBOXES, LONG_OUTAGE_MS, checkBigEvents, listAlerts, mailboxAlertKey } from '../../src/lib/server/alerts';
@@ -53,22 +53,30 @@ describe('a mailbox whose server fails', () => {
     expect(() => client.emit('error', Object.assign(new Error('Socket timeout'), { code: 'ETIMEOUT' }))).not.toThrow();
   });
 
-  it('a server that accepts but never answers fails that one round, without hanging or crashing', async () => {
+  it('a server that accepts but never answers fails at the connect step within seconds; the second such round marks it not working', async () => {
     const acc = await mailbox(1, (silent.address() as any).port);
     const started = Date.now();
     await expect(syncAccount(db, acc)).rejects.toThrow();
-    expect(Date.now() - started).toBeLessThan(25_000); // the greeting timeout (10 s), not forever
-    const after = await cols(db).emailAccounts.findOne({ _id: acc._id });
-    expect(after?.status).toBe('error'); // marked not working at once
-    expect(after?.pausedReason).toMatch(/^Not working: 127\.0\.0\.1 stopped answering/);
-    expect(after?.sync).toMatchObject({ failures: 1, retry: true });
-    expect(after?.sync.lastError).toMatch(/^127\.0\.0\.1 stopped answering/);
+    expect(Date.now() - started).toBeLessThan(8_000); // the 5 s greeting limit, not forever
+    let after = await cols(db).emailAccounts.findOne({ _id: acc._id });
+    expect(after?.status).toBe('active'); // one failure: tried again in a minute, nobody is told
+    expect(after?.sync).toMatchObject({ failures: 1, retry: true, lastFail: { side: 'inbox', stage: 'connect' } });
+    const wait = after!.sync.dueAt!.getTime() - Date.now();
+    expect(wait).toBeGreaterThan(45_000); expect(wait).toBeLessThan(70_000);
+    await expect(syncAccount(db, after!)).rejects.toThrow();
+    after = await cols(db).emailAccounts.findOne({ _id: acc._id });
+    expect(after?.status).toBe('error'); // the second failure in a row
+    expect(after?.pausedReason).toMatch(/^Not working: 127\.0\.0\.1 stopped answering at the connect step/);
+    expect(after?.sync).toMatchObject({ failures: 2, retry: true });
+    expect(after?.sync.lastError).toMatch(/^127\.0\.0\.1 stopped answering at the connect step/);
   }, 30_000);
 
-  it('one failed round marks it not working and claims the one alert; the rounds skip it until the hourly retry', async () => {
+  it('two failed rounds mark it not working and open the one alert; the rounds skip it until its retry time', async () => {
     const acc = await mailbox(2, closedPort);
     const c = cols(db);
     await expect(syncAccount(db, acc)).rejects.toThrow();
+    expect(await c.alerts.countDocuments({ key: mailboxAlertKey(acc._id) })).toBe(0); // one failure tells nobody
+    await expect(syncAccount(db, (await c.emailAccounts.findOne({ _id: acc._id }))!)).rejects.toThrow();
     let doc = await c.emailAccounts.findOne({ _id: acc._id });
     expect(doc?.status).toBe('error');
     expect(doc?.sync.lastError).toMatch(/could not connect to 127\.0\.0\.1/);
@@ -76,31 +84,35 @@ describe('a mailbox whose server fails', () => {
     const alert = await c.alerts.findOne({ key: mailboxAlertKey(acc._id), open: true });
     expect(alert).toMatchObject({ kind: 'mailbox', severity: 'warning', count: 1, address: acc.address, owner: `owner${stamp}-2@example.com` });
 
-    // The next round does not touch it: no 10-second timeout every round for a dead server.
+    // Tried again in about 5 min; until then the rounds do not touch it.
     // (syncAll covers every mailbox in the shared test database, so this mailbox's own count is what tells.)
+    const wait = doc!.sync.dueAt!.getTime() - Date.now();
+    expect(wait).toBeGreaterThan(4 * 60_000); expect(wait).toBeLessThan(6 * 60_000);
     await syncAll(db);
-    expect((await c.emailAccounts.findOne({ _id: acc._id }))?.sync.failures).toBe(1);
+    expect((await c.emailAccounts.findOne({ _id: acc._id }))?.sync.failures).toBe(2);
 
-    // An hour later the round tries it once; still down, so it stays off and nobody is emailed a second time.
-    await c.emailAccounts.updateOne({ _id: acc._id }, { $set: { 'sync.lastSyncAt': new Date(Date.now() - RETRY_FAILED_MAILBOX_MS - 1000) } });
+    // Its time comes: one more try, still down, so it stays off, the next try is later, and the same alert counts it.
+    await c.emailAccounts.updateOne({ _id: acc._id }, { $set: { 'sync.dueAt': new Date(Date.now() - 1000) } });
     const again = await syncAll(db);
     expect(again.errors).toBeGreaterThanOrEqual(1);
     doc = await c.emailAccounts.findOne({ _id: acc._id });
-    expect(doc).toMatchObject({ status: 'error', sync: { failures: 2 } });
+    expect(doc).toMatchObject({ status: 'error', sync: { failures: 3 } });
+    const later = doc!.sync.dueAt!.getTime() - Date.now();
+    expect(later).toBeGreaterThan(13 * 60_000); expect(later).toBeLessThan(17 * 60_000);
     const alerts = await c.alerts.find({ key: mailboxAlertKey(acc._id) }).toArray();
     expect(alerts).toHaveLength(1); // the same alert, seen twice
     expect(alerts[0]).toMatchObject({ open: true, count: 2 });
     await c.emailAccounts.updateOne({ _id: acc._id }, { $set: { status: 'paused' } }); // out of the way of later rounds
   });
 
-  it('a failed login stays off until the owner reconnects: no hourly retry', async () => {
+  it('a failed login is marked at once and stays off until the owner reconnects: no retry', async () => {
     const acc = await mailbox(3, closedPort);
     await recordSyncFailure(db, acc, new Error('AUTHENTICATIONFAILED Invalid credentials'));
     const c = cols(db);
     let doc = await c.emailAccounts.findOne({ _id: acc._id });
     expect(doc).toMatchObject({ status: 'error', sync: { retry: false } });
     expect(doc?.pausedReason).toMatch(/^Login failed while reading the inbox/);
-    await c.emailAccounts.updateOne({ _id: acc._id }, { $set: { 'sync.lastSyncAt': new Date(Date.now() - 2 * RETRY_FAILED_MAILBOX_MS) } });
+    expect(doc?.sync.dueAt).toBeUndefined();
     await syncAll(db);
     doc = await c.emailAccounts.findOne({ _id: acc._id });
     expect(doc?.sync.failures).toBe(1);
@@ -117,10 +129,11 @@ describe('a mailbox whose server fails', () => {
   it('the first round that works puts it back to work and clears the failure', async () => {
     const acc = await mailbox(5, closedPort);
     await recordSyncFailure(db, acc, new Error('Socket timeout'));
+    await recordSyncFailure(db, acc, new Error('Socket timeout'));
     const c = cols(db);
     const failed = (await c.emailAccounts.findOne({ _id: acc._id }))!;
     expect(failed.status).toBe('error');
-    const spy = vi.spyOn(providerMod, 'providerFor').mockImplementation(() => ({ fetchNew: async (state: any) => ({ items: [], state }) }) as any);
+    const spy = vi.spyOn(providerMod, 'providerFor').mockImplementation(() => ({ readInbox: async (state: any) => ({ items: [], full: new Map(), state }) }) as any);
     try { await syncAccount(db, failed); } finally { spy.mockRestore(); }
     const doc = await c.emailAccounts.findOne({ _id: acc._id });
     expect(doc?.status).toBe('active');
@@ -166,7 +179,7 @@ describe('a mailbox whose server fails', () => {
 
     it(`${BIG_OUTAGE_MAILBOXES} mailboxes down at once open one big alert and email each admin once`, async () => {
       const boxes = await Promise.all(Array.from({ length: BIG_OUTAGE_MAILBOXES }, (_, i) => mailbox(10 + i, closedPort)));
-      for (const b of boxes) await recordSyncFailure(db, b, new Error('Socket timeout'));
+      for (const b of boxes) { await recordSyncFailure(db, b, new Error('Socket timeout')); await recordSyncFailure(db, b, new Error('Socket timeout')); }
       expect(await checkBigEvents(db)).toBe(1);
       expect(await checkBigEvents(db)).toBe(0); // once per alert
       expect(spy).toHaveBeenCalledTimes(1);
@@ -188,6 +201,7 @@ describe('a mailbox whose server fails', () => {
       const acc = await mailbox(20, closedPort);
       const start = new Date(Date.now() - LONG_OUTAGE_MS - 60_000);
       await recordSyncFailure(db, acc, new Error('Socket timeout'), start);
+      await recordSyncFailure(db, acc, new Error('Socket timeout'), start);
       expect(await checkBigEvents(db)).toBe(1);
       expect(await checkBigEvents(db)).toBe(0);
       const mail = (spy.mock.calls[0] as any[])[2];
@@ -203,6 +217,7 @@ describe('a mailbox whose server fails', () => {
       try {
         const acc = await mailbox(21, closedPort);
         await recordSyncFailure(db, acc, new Error('Socket timeout'), new Date(Date.now() - LONG_OUTAGE_MS - 60_000));
+        await recordSyncFailure(db, acc, new Error('Socket timeout'), new Date(Date.now() - LONG_OUTAGE_MS - 60_000));
         expect(await checkBigEvents(db)).toBe(0);
         expect(spy).not.toHaveBeenCalled();
         await park(acc._id);
@@ -211,6 +226,7 @@ describe('a mailbox whose server fails', () => {
 
     it('lists alerts filtered by state, kind and words, newest or oldest first', async () => {
       const a = await mailbox(30, closedPort), b = await mailbox(31, closedPort);
+      await recordSyncFailure(db, a, new Error('Socket timeout'), new Date(Date.now() - 3_600_000));
       await recordSyncFailure(db, a, new Error('Socket timeout'), new Date(Date.now() - 3_600_000));
       await recordSyncFailure(db, b, new Error('AUTHENTICATIONFAILED Invalid credentials'));
       await cols(db).alerts.updateOne({ key: mailboxAlertKey(a._id) }, { $set: { closedAt: new Date() }, $unset: { open: '' } });

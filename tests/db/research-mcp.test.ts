@@ -29,7 +29,7 @@ async function fixture() {
   cp.schedule = { timezone: 'UTC', from: '00:00', to: '23:59', days: [0,1,2,3,4,5,6] };
   await cols(db).emailAccounts.insertOne({ _id: accountId, space, ownerUserId: userId, address: `${accountId}@example.com`, fromName: 'Test', kind: 'imapSmtp', status: 'active', dailyLimit: 30, ramp: { enabled: false, startedAt: new Date() }, secrets: '', sync: {}, createdAt: new Date() });
   await cols(db).campaigns.insertOne(cp);
-  await cols(db).heartbeat.updateOne({ _id: 'worker' }, { $set: { at: new Date(), version: 'test', pid: 0, host: 'test' } }, { upsert: true });
+  await cols(db).heartbeat.updateOne({ _id: 'test-worker' }, { $set: { at: new Date(), version: 'test', pid: 0, host: 'test' } }, { upsert: true });
   return cp;
 }
 

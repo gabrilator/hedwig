@@ -80,7 +80,7 @@ Mutations and send claims use workspace/campaign mutex records. They do not expi
 
 To recover after a crash: stop **both** web and worker processes, back up MongoDB, inspect `workspaceLocks`, campaign `editLock`/`editLockedAt`, `operationReceipts` with `status: pending`, and claimed/prepared sends. Resolve partial writes from the receipt and stored documents. Clear only the abandoned lock records and corresponding campaign lock fields while all writers are stopped. Restart the worker to reconcile sends before editing or resuming. Do not reset send state or replay pending commands blindly. There is intentionally no public force-unlock endpoint.
 
-One worker remains the only scheduler. No MCP request starts a background scheduler. No enrichment providers or CLI are included in this release.
+Worker processes remain the only schedulers. No MCP request starts a background scheduler. No enrichment providers or CLI are included in this release.
 
 ## Validation
 

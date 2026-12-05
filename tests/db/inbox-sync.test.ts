@@ -10,20 +10,21 @@ afterAll(async () => { vi.restoreAllMocks(); await db.dropDatabase(); await clos
 it('clears a prior connection error after successful sync, preserving the cursor and recording new failures', async () => {
   const account = { _id: new ObjectId(), space: 'test', status: 'active', sync: { baselineDone: true, lastUid: 10, uidValidity: 1, lastError: 'Failed to establish connection in required time' } } as EmailAccountDoc;
   await cols(db).emailAccounts.insertOne(account);
-  const fetchNew = vi.fn(async (state) => ({ items: [], state: { ...state, lastUid: 11 } }));
-  vi.spyOn(providers, 'providerFor').mockReturnValue({ fetchNew } as any);
+  const readInbox = vi.fn(async (state) => ({ items: [], full: new Map(), state: { ...state, lastUid: 11 } }));
+  vi.spyOn(providers, 'providerFor').mockReturnValue({ readInbox } as any);
   await syncAccount(db, account);
   const saved = await cols(db).emailAccounts.findOne({ _id: account._id });
   expect(saved?.sync.lastError).toBeUndefined();
   expect(saved?.sync.lastUid).toBe(11);
   expect(saved?.sync.lastSyncAt).toBeInstanceOf(Date);
-  fetchNew.mockRejectedValueOnce(new Error('Connection timed out again'));
+  readInbox.mockRejectedValueOnce(new Error('Connection timed out again'));
   await expect(syncAccount(db, saved!)).rejects.toThrow('Connection timed out again');
   // Stored in plain words for the Mailboxes screen, with the server's own error kept inside.
   const failed = await cols(db).emailAccounts.findOne({ _id: account._id });
   expect(failed?.sync.lastError).toBe('the mail server stopped answering (Connection timed out again). A changed password or a locked mailbox at the provider often looks like this.');
   expect(failed?.sync.failures).toBe(1);
-  expect(failed?.status).toBe('error'); // marked not working at once; tried again every hour (mailboxFailure.test.ts)
+  expect(failed?.status).toBe('active'); // one failure: tried again in a minute; the second marks it not working (mailboxFailure.test.ts)
+  expect(failed?.sync.retry).toBe(true);
 });
 
 it('removes inbound mail from the Inbox, recomputes the thread summary, and keeps sent mail and the lead status', async () => {

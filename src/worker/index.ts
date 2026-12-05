@@ -1,15 +1,19 @@
 /**
- * Hedwig worker: the only scheduler. Runs Agenda (MongoDB-backed) with the jobs below.
+ * Hedwig worker: worker processes are the only schedulers. Several can run at once (scripts/start.js starts
+ * HEDWIG_WORKERS of them): each runs mailbox lanes (lanes.ts: inbox rounds and sends, mailboxes claimed with a lease)
+ * and Agenda (MongoDB-backed, each job run by one worker at a time) with the jobs below.
  * Start: node build-worker/index.js (production, env from the host)   ·   dev: npm run worker
  */
-import { Agenda, backoffStrategies } from 'agenda';
+import { Agenda } from 'agenda';
 import { MongoBackend } from '@agendajs/mongo-backend';
 import { hostname } from 'node:os';
 import { cols, ensureIndexes, getDb } from '../lib/server/db';
 import { withRun } from '../lib/server/jobs';
 import { completeFinishedCampaigns, planAll } from '../lib/server/planner';
-import { reconcileClaims, runSender } from '../lib/server/sender';
-import { backfillInbound, syncAccount, syncAll } from '../lib/server/inbox';
+import { reconcileClaims } from '../lib/server/sender';
+import { backfillInbound, syncAccount } from '../lib/server/inbox';
+import { claimInboxNow, releaseInbox, startLanes } from '../lib/server/lanes';
+import { logEvent, pauseCampaignsWithoutMailbox } from '../lib/server/mailboxHealth';
 import { checkBigEvents } from '../lib/server/alerts';
 import { classifyPending } from '../lib/server/agent';
 import { checkDomainDns, detectProvider } from '../lib/server/dns';
@@ -20,6 +24,8 @@ import { runAnnouncement } from '../lib/server/announce';
 import { ObjectId } from 'mongodb';
 
 const VERSION = process.env.npm_package_version ?? '0.1.0';
+/** this process, in heartbeats, leases and the System tab's log */
+const WORKER = `${hostname()}:${process.pid}`;
 
 async function main() {
   const db = await getDb();
@@ -30,35 +36,33 @@ async function main() {
     processEvery: '5 seconds', defaultLockLifetime: 10 * 60_000, maxConcurrency: 4, defaultConcurrency: 1
   });
 
+  // Planning and housekeeping each minute. Sending and inbox reading run in the lanes, all the time, not here.
+  let lastNotes = '';
   agenda.define('tick', async () => {
     await withRun(db, 'tick', async () => {
       const now = new Date();
       const plan = await planAll(db, now);
-      const sent = await runSender(db, now, { maxPerTick: 60 });
       const completed = await completeFinishedCampaigns(db);
-      if (plan.notes.length) console.log('[tick]', plan.notes.join(' | '));
-      return { planned: plan.planned, sent: sent.sent, failed: sent.failed, skipped: sent.skipped, completed };
+      const pausedNoMailbox = await pauseCampaignsWithoutMailbox(db, {}, now, WORKER);
+      const alerted = await checkBigEvents(db);
+      const notes = plan.notes.join(' | ');
+      if (notes !== lastNotes) { if (notes) console.log('[tick]', notes); lastNotes = notes; } // logged when it changes, not every minute
+      return { planned: plan.planned, completed, pausedNoMailbox, alerted };
     });
   }, { lockLifetime: 5 * 60_000, concurrency: 1 });
 
-  agenda.define('inbox-sync', async () => {
-    await withRun(db, 'inbox-sync', async () => {
-      const r = await syncAll(db);
-      const ai = r.replies ? await classifyPending(db) : { done: 0, failed: 0 };
-      const alerted = await checkBigEvents(db);
-      return { accounts: r.accounts, items: r.items, replies: r.replies, bounces: r.bounces, ooo: r.ooo, ignored: r.ignored, errors: r.errors, labelled: ai.done, labelFailed: ai.failed, alerted };
-    });
-  }, { lockLifetime: 9 * 60_000, concurrency: 1 });
-
+  // Sync on the Mailboxes screen: that one inbox now, whatever its schedule; skipped while a lane is reading it.
   agenda.define<{ accountId: string }>('sync-account', async (job) => {
     await withRun(db, 'sync-account', async () => {
-      const account = await c.emailAccounts.findOne({ _id: new ObjectId(job.attrs.data.accountId) });
+      const account = await claimInboxNow(db, new ObjectId(job.attrs.data.accountId), WORKER);
       if (!account) return { accounts: 0, items: 0, replies: 0, bounces: 0, ooo: 0, ignored: 0, labelled: 0 };
-      const r = await syncAccount(db, account);
-      const ai = r.replies ? await classifyPending(db) : { done: 0 };
-      return { accounts: 1, items: r.items, replies: r.replies, bounces: r.bounces, ooo: r.ooo, ignored: r.ignored, labelled: ai.done };
+      try {
+        const r = await syncAccount(db, account, { lease: WORKER });
+        const ai = r.replies ? await classifyPending(db) : { done: 0 };
+        return { accounts: 1, items: r.items, replies: r.replies, bounces: r.bounces, ooo: r.ooo, ignored: r.ignored, labelled: ai.done };
+      } finally { await releaseInbox(db, account._id, WORKER); }
     });
-  }, { lockLifetime: 5 * 60_000, removeOnComplete: true, backoff: backoffStrategies.exponential({ delay: 30_000, maxRetries: 2 }) });
+  }, { lockLifetime: 5 * 60_000, removeOnComplete: true });
 
   // The reply agent's sweeper: replies still waiting (a retry after a model error, a stale claim, a cap that lifted at midnight).
   agenda.define('classify-replies', async () => {
@@ -70,7 +74,7 @@ async function main() {
 
   agenda.define('reconcile', async () => {
     await withRun(db, 'reconcile', async () => reconcileClaims(db, new Date()));
-  }, { lockLifetime: 5 * 60_000 });
+  }, { lockLifetime: 5 * 60_000, concurrency: 1 });
 
   agenda.define('stats-verify', async () => {
     await withRun(db, 'stats-verify', async () => ({ rows: await rebuildDailyStats(db, new Date(Date.now() - 2 * 864e5)) }));
@@ -80,11 +84,16 @@ async function main() {
     await withRun(db, 'dns-check', async () => {
       const filter = job.attrs.data?.accountId ? { _id: new ObjectId(job.attrs.data.accountId) } : {};
       const accounts = await c.emailAccounts.find(filter).toArray();
-      for (const a of accounts) {
-        const hint = a.kind === 'microsoft' ? 'microsoft' : /gmail|google/i.test(a.smtp?.host ?? '') ? 'google' : 'other';
-        const dns = await checkDomainDns(domainOf(a.address), hint);
-        await c.emailAccounts.updateOne({ _id: a._id }, { $set: { dns } });
-      }
+      // Eight lookups at a time: a domain whose DNS is slow does not hold up the rest.
+      let next = 0;
+      await Promise.all(Array.from({ length: 8 }, async () => {
+        while (next < accounts.length) {
+          const a = accounts[next++];
+          const hint = a.kind === 'microsoft' ? 'microsoft' : /gmail|google/i.test(a.smtp?.host ?? '') ? 'google' : 'other';
+          try { await c.emailAccounts.updateOne({ _id: a._id }, { $set: { dns: await checkDomainDns(domainOf(a.address), hint) } }); }
+          catch (e: any) { console.error(`[dns-check] ${a.address}: ${e?.message ?? e}`); }
+        }
+      }));
       return { accounts: accounts.length };
     });
   }, { lockLifetime: 5 * 60_000, removeOnComplete: true });
@@ -118,7 +127,7 @@ async function main() {
     await withRun(db, 'announce', async () => runAnnouncement(db, new ObjectId(job.attrs.data.announcementId)));
   }, { lockLifetime: 30 * 60_000, concurrency: 1, removeOnComplete: true });
 
-  agenda.on('fail', (err, job) => console.error(`[agenda] ${job.attrs.name} failed: ${err.message}`));
+  agenda.on('fail', (err, job) => void logEvent(db, 'error', `Job ${job.attrs.name} failed: ${err.message}`, { worker: WORKER }));
   agenda.on('error', (err) => console.error('[agenda] error', err));
 
   try { const b = await backfillInbound(db); if (b.leads || b.queued) console.log(`[hedwig-worker] inbox backfill: ${b.leads} leads summarised, ${b.queued} replies queued for the agent`); }
@@ -126,33 +135,40 @@ async function main() {
   try { const n = await assignMailboxZones(db); if (n) console.log(`[hedwig-worker] ${n} mailbox(es) got the day of the campaign that uses them`); }
   catch (e) { console.error('[hedwig-worker] mailbox zone assignment failed', e); }
 
+  // Inbox reading moved into the lanes: the old repeating job goes, and the single heartbeat of the one-worker days.
+  await c.agendaJobs.deleteMany({ name: 'inbox-sync' });
+  await c.heartbeat.deleteOne({ _id: 'worker' });
+
   await agenda.start();
   await agenda.every('1 minute', 'tick');
-  await agenda.every('5 minutes', 'inbox-sync');
   await agenda.every('5 minutes', 'classify-replies');
   await agenda.every('5 minutes', 'reconcile');
   await agenda.every('1 hour', 'stats-verify');
   await agenda.every('0 6 * * *', 'dns-check', {}, { timezone: 'UTC' }); // daily, host-independent; campaigns carry their own zones
   await agenda.every('30 6 * * *', 'curious', {}, { timezone: 'UTC' });
 
+  const lanes = startLanes(db, WORKER);
+  const startedAt = new Date();
   const beat = async () => {
-    try { await c.heartbeat.updateOne({ _id: 'worker' }, { $set: { at: new Date(), version: VERSION, pid: process.pid, host: hostname() } }, { upsert: true }); }
+    try { await c.heartbeat.updateOne({ _id: WORKER }, { $set: { at: new Date(), version: VERSION, pid: process.pid, host: hostname(), startedAt, lanes: lanes.running() } }, { upsert: true }); }
     catch (e) { console.error('[heartbeat]', e); }
   };
   await beat();
-  const beatTimer = setInterval(beat, 30_000);
-  console.log(`[hedwig-worker] up · v${VERSION} · pid ${process.pid}`);
+  const beatTimer = setInterval(beat, 15_000);
+  await logEvent(db, 'info', `Worker ${WORKER} started (v${VERSION}).`, { worker: WORKER });
 
   const shutdown = async (sig: string) => {
-    console.log(`[hedwig-worker] ${sig}: draining…`);
+    console.log(`[hedwig-worker] ${WORKER} ${sig}: draining…`);
     clearInterval(beatTimer);
     // Docker kills the container 10 s after asking it to stop; finish well inside that, so no change is cut off mid-lock.
-    try { await agenda.drain(7_000); await agenda.stop(); } catch (e) { console.error(e); }
+    // A lane still running after this keeps its lease, which runs out on its own; another worker then takes the mailbox.
+    try { await Promise.all([lanes.stop(6_000), agenda.drain(6_000)]); await agenda.stop(); } catch (e) { console.error(e); }
+    try { await c.heartbeat.deleteOne({ _id: WORKER }); await logEvent(db, 'info', `Worker ${WORKER} stopped (${sig}).`, { worker: WORKER }); } catch (e) { console.error(e); }
     process.exit(0);
   };
   // A promise a library forgot to handle is logged, not fatal: every job already reports its own failure. A thrown
   // exception still ends the process (its state is unknown), and start.js starts the worker again without the web.
-  process.on('unhandledRejection', (reason: any) => console.error(`[hedwig-worker] unhandled rejection, kept running: ${reason?.stack ?? reason}`));
+  process.on('unhandledRejection', (reason: any) => void logEvent(db, 'error', `Unhandled rejection in ${WORKER}, kept running: ${String(reason?.stack ?? reason).slice(0, 500)}`, { worker: WORKER }));
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
   process.on('SIGINT', () => void shutdown('SIGINT'));
 }

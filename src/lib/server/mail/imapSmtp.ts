@@ -5,7 +5,8 @@ import { ImapFlow } from 'imapflow';
 import { simpleParser } from 'mailparser';
 import { open } from '../crypto';
 import type { EmailAccountDoc } from '../types';
-import type { InboundFull, InboundItem, MailProvider, OutboundMail, SentInfo, SyncState, ThreadRef } from './types';
+import type { InboundFull, InboundItem, InboxRound, MailProvider, OutboundMail, SendSession, SentInfo, SyncState, ThreadRef } from './types';
+import { MAIL_TIMEOUTS, MailStageError, isMailboxFailure, replyOf, stageError, withDeadline, type MailStage } from './errors';
 
 export interface ImapSmtpSecrets { imapPass: string; smtpPass: string }
 
@@ -92,18 +93,57 @@ export async function composeRaw(account: Pick<EmailAccountDoc, 'address' | 'fro
   return composer.compile().build();
 }
 
+type Transport = nodemailer.Transporter<any, any>;
+
+/** Which step an SMTP error happened in: nodemailer names the command that was running ('CONN' while connecting). */
+export function smtpStage(e: any): MailStage {
+  if (e?.command === 'CONN' || ['ECONNECTION', 'ETIMEDOUT', 'ESOCKET', 'EDNS', 'ETLS'].includes(e?.code)) return 'connect';
+  if (String(e?.command ?? '').startsWith('AUTH') || e?.code === 'EAUTH') return 'login';
+  return 'send';
+}
+
+/** Ends an IMAP session: a polite LOGOUT, at most 2 s, then the socket is closed whatever happened. */
+async function closeQuietly(client: ImapFlow): Promise<void> {
+  await Promise.race([client.logout().catch(() => undefined), new Promise((r) => setTimeout(r, 2000))]);
+  try { client.close(); } catch { /* already closed */ }
+}
+
+/** The step a session that failed while connecting was in: after the server's greeting and before login, it was the login. */
+const connectStage = (client: ImapFlow): MailStage => ((client as any).greeting !== undefined && !(client as any).authenticated ? 'login' : 'connect');
+
+/** A raw message, parsed into what the inbox needs. */
+async function parseRaw(providerId: string, source: Buffer, internalDate: unknown): Promise<InboundFull> {
+  const p = await simpleParser(source);
+  const headers: Record<string, string> = {};
+  for (const [k, v] of p.headers) headers[k] = typeof v === 'string' ? v : Array.isArray(v) ? v.join(', ') : (v as any)?.text ?? JSON.stringify(v);
+  const fromAddr = String(p.from?.value?.[0]?.address ?? '').toLowerCase();
+  const toList = Array.isArray(p.to) ? p.to : p.to ? [p.to] : [];
+  const refs = Array.isArray(p.references) ? p.references : p.references ? [p.references] : [];
+  return {
+    providerId, from: fromAddr, fromName: p.from?.value?.[0]?.name, to: toList.flatMap((t) => t.value.map((a) => String(a.address ?? '').toLowerCase())),
+    subject: p.subject ?? '', receivedAt: p.date ?? toDate(internalDate), internetMessageId: p.messageId, inReplyTo: p.inReplyTo,
+    references: refs, autoSubmitted: headers['auto-submitted'] ?? headers['x-auto-response-suppress'] ?? headers['x-autoreply'],
+    text: p.text ?? (p.html ? String(p.html).replace(/<[^>]+>/g, ' ') : ''), html: p.html ? String(p.html) : undefined, headers
+  };
+}
+
+const LOGIN_HINT = ' → the server rejected the login. Use the full address as user and the mailbox password; on Titan also check Settings → Email clients that IMAP access is on.';
+const explain = (e: unknown) => (e instanceof MailStageError ? `${e.message}${e.auth ? LOGIN_HINT : ''}` : msg(e));
+
 export class ImapSmtpProvider implements MailProvider {
   kind = 'imapSmtp' as const;
   constructor(private db: Db, private account: EmailAccountDoc) {}
 
   private secrets() { return open<ImapSmtpSecrets>(this.account.secrets); }
-  private transporter() {
+  /** `pool` keeps one connection open for several emails in a row (a send session). */
+  private transporter(pool = false): Transport {
     const s = this.account.smtp!;
     const implicitTls = smtpImplicitTls(s.port, s.secure);
     return nodemailer.createTransport({
       host: s.host, port: s.port, secure: implicitTls, requireTLS: !implicitTls, auth: { user: s.user, pass: this.secrets().smtpPass },
-      connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 30000
-    });
+      connectionTimeout: MAIL_TIMEOUTS.connect, greetingTimeout: MAIL_TIMEOUTS.greeting, socketTimeout: MAIL_TIMEOUTS.smtpIdle,
+      ...(pool ? { pool: true, maxConnections: 1, maxMessages: 100 } : {})
+    } as any) as Transport;
   }
   /**
    * ImapFlow reports a connection that dies mid-command (a server that stops answering: "Socket timeout") as an 'error'
@@ -113,26 +153,50 @@ export class ImapSmtpProvider implements MailProvider {
    */
   private imap() {
     const i = this.account.imap!;
-    const client = new ImapFlow({ host: i.host, port: i.port, secure: i.secure, auth: { user: i.user, pass: this.secrets().imapPass }, logger: false, emitLogs: false, connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 30000 } as any);
+    const client = new ImapFlow({
+      host: i.host, port: i.port, secure: i.secure, auth: { user: i.user, pass: this.secrets().imapPass }, logger: false, emitLogs: false,
+      connectionTimeout: MAIL_TIMEOUTS.connect, greetingTimeout: MAIL_TIMEOUTS.greeting, socketTimeout: MAIL_TIMEOUTS.imapIdle
+    } as any);
     client.on('error', (err: any) => console.error(`[imap] ${this.account.address} (${i.host}): ${err?.code ? `${err.code} ` : ''}${err?.message ?? err}`));
     return client;
   }
-  private async withImap<T>(fn: (client: ImapFlow) => Promise<T>): Promise<T> {
+  /**
+   * One IMAP session with a hard time limit. `step` names what is running, so a failure or the limit reports the step.
+   * When the limit passes the socket is destroyed, which ends whatever command was waiting.
+   */
+  private async withImap<T>(limitMs: number, fn: (client: ImapFlow, step: <R>(stage: MailStage, p: () => Promise<R>) => Promise<R>) => Promise<T>): Promise<T> {
     const client = this.imap();
-    await client.connect();
-    try { return await fn(client); } finally { try { await client.logout(); } catch { /* ignore */ } }
+    const started = Date.now();
+    let stage: MailStage = 'connect';
+    const step = async <R>(s: MailStage, p: () => Promise<R>): Promise<R> => {
+      stage = s;
+      try { return await p(); } catch (e) { throw stageError(e, s, started); }
+    };
+    const work = (async () => {
+      try { await client.connect(); } catch (e) { throw stageError(e, connectStage(client), started); }
+      try { return await fn(client, step); } finally { await closeQuietly(client); }
+    })();
+    return withDeadline(limitMs, () => (stage === 'connect' ? connectStage(client) : stage), started, () => client.close(), work);
   }
 
   async test() {
     const [smtp, imap] = await Promise.allSettled([
-      this.transporter().verify(),
-      this.withImap(async (client) => (await client.mailboxOpen('INBOX')).exists)
+      this.checkSend(),
+      this.withImap(MAIL_TIMEOUTS.inboxRound, async (client, step) => (await step('open inbox', () => client.mailboxOpen('INBOX'))).exists)
     ]);
     const parts: string[] = [];
     let ok = true;
-    if (smtp.status === 'fulfilled') parts.push('SMTP login ok'); else { ok = false; parts.push(`SMTP: ${msg(smtp.reason)}`); }
-    if (imap.status === 'fulfilled') parts.push(`IMAP ok · INBOX has ${imap.value} messages`); else { ok = false; parts.push(`IMAP: ${msg(imap.reason)}`); }
+    if (smtp.status === 'fulfilled') parts.push('SMTP login ok'); else { ok = false; parts.push(`SMTP: ${explain(smtp.reason)}`); }
+    if (imap.status === 'fulfilled') parts.push(`IMAP ok · INBOX has ${imap.value} messages`); else { ok = false; parts.push(`IMAP: ${explain(imap.reason)}`); }
     return { ok, detail: parts.join(' · ') };
+  }
+
+  async checkSend(): Promise<void> {
+    const t = this.transporter();
+    const started = Date.now();
+    try { await withDeadline(MAIL_TIMEOUTS.oneEmail, () => 'login', started, () => t.close(), t.verify()); }
+    catch (e) { throw e instanceof MailStageError ? e : stageError(e, smtpStage(e), started); }
+    finally { t.close(); }
   }
 
   /**
@@ -141,78 +205,115 @@ export class ImapSmtpProvider implements MailProvider {
    * send from the Sent folder) would have nothing to look at. The copy failing never fails the send: the email has left.
    */
   async send(mail: OutboundMail, thread?: ThreadRef, onPrepared?: (ids: SentInfo) => Promise<void>): Promise<SentInfo> {
+    const session = this.sendSession();
+    try { return await session.send(mail, thread, onPrepared); } finally { await session.close(); }
+  }
+
+  /**
+   * Several emails over one SMTP connection, each copied into the Sent folder over one IMAP connection that stays open
+   * for the session. Each email has its own time limit. A connection that failed is dropped and the next email opens a
+   * new one; a rejected recipient keeps it.
+   */
+  sendSession(): SendSession {
+    let transport: Transport | null = null;
+    let sentClient: ImapFlow | null = null;
+    let sentPath: string | null = null;
     const domain = this.account.address.split('@')[1];
-    const messageId = `<${mail.sendId}.${Date.now().toString(36)}@${domain}>`;
-    const ids: SentInfo = { internetMessageId: messageId };
-    if (onPrepared) await onPrepared(ids);
-    const raw = await composeRaw(this.account, mail, messageId, thread);
-    await this.transporter().sendMail({ envelope: { from: this.account.address, to: [mail.to] }, raw });
-    try { await this.saveToSent(raw); }
-    catch (e: any) { console.error(`[smtp] ${this.account.address}: sent ${messageId} but could not copy it to the Sent folder: ${e?.message ?? e}`); }
-    return ids;
+    const dropTransport = (t: Transport) => { try { t.close(); } catch { /* closed */ } if (transport === t) transport = null; };
+    const dropSent = (c: ImapFlow) => { try { c.close(); } catch { /* closed */ } if (sentClient === c) sentClient = null; };
+
+    const saveToSent = async (raw: Buffer) => {
+      const started = Date.now();
+      if (!sentClient || !(sentClient as any).usable) {
+        if (sentClient) dropSent(sentClient);
+        const c = this.imap();
+        await withDeadline(MAIL_TIMEOUTS.saveToSent, () => 'save to Sent', started, () => c.close(), (async () => {
+          await c.connect();
+          sentPath = pickSentFolder(await c.list());
+        })()).catch((e) => { dropSent(c); throw e; });
+        sentClient = c;
+      }
+      if (!sentPath) throw new Error('no Sent folder on this server');
+      const c = sentClient;
+      const path = sentPath;
+      await withDeadline(MAIL_TIMEOUTS.saveToSent, () => 'save to Sent', started, () => c.close(), c.append(path, raw, ['\\Seen'], new Date()))
+        .catch((e) => { dropSent(c); throw e; });
+    };
+
+    return {
+      send: async (mail, thread, onPrepared) => {
+        const messageId = `<${mail.sendId}.${Date.now().toString(36)}@${domain}>`;
+        const ids: SentInfo = { internetMessageId: messageId };
+        if (onPrepared) await onPrepared(ids);
+        const raw = await composeRaw(this.account, mail, messageId, thread);
+        const t = transport ?? (transport = this.transporter(true));
+        const started = Date.now();
+        try {
+          await withDeadline(MAIL_TIMEOUTS.oneEmail, () => 'send', started, () => dropTransport(t), t.sendMail({ envelope: { from: this.account.address, to: [mail.to] }, raw }));
+        } catch (e) {
+          const err = e instanceof MailStageError ? e : stageError(e, smtpStage(e), started);
+          if (isMailboxFailure(err)) dropTransport(t);
+          throw err;
+        }
+        try { await saveToSent(raw); }
+        catch (e) { console.error(`[smtp] ${this.account.address}: sent ${messageId} but could not copy it to the Sent folder: ${replyOf(e)}`); }
+        return ids;
+      },
+      close: async () => {
+        if (transport) dropTransport(transport);
+        if (sentClient) { const c = sentClient; sentClient = null; await closeQuietly(c); }
+      }
+    };
   }
 
-  private async saveToSent(raw: Buffer): Promise<void> {
-    await this.withImap(async (client) => {
-      const path = pickSentFolder(await client.list());
-      if (!path) throw new Error('no Sent folder on this server');
-      await client.append(path, raw, ['\\Seen'], new Date());
-    });
-  }
-
-  async fetchNew(state: SyncState, opts: { baseline: boolean }): Promise<{ items: InboundItem[]; state: SyncState }> {
-    return this.withImap(async (client) => {
-      const mb = await client.mailboxOpen('INBOX');
+  async readInbox(state: SyncState, opts: { baseline: boolean }, pick: (items: InboundItem[]) => Promise<string[]>): Promise<InboxRound> {
+    return this.withImap(MAIL_TIMEOUTS.inboxRound, async (client, step) => {
+      const mb = await step('open inbox', () => client.mailboxOpen('INBOX'));
       const uidValidity = Number(mb.uidValidity);
       const uidNext = Number(mb.uidNext);
       let lastUid = state.lastUid;
       if (state.uidValidity !== undefined && state.uidValidity !== uidValidity) lastUid = undefined; // mailbox was rebuilt
-      if (opts.baseline || lastUid === undefined) return { items: [], state: { ...state, uidValidity, lastUid: uidNext - 1, baselineDone: true } };
-      if (uidNext - 1 <= lastUid) return { items: [], state: { ...state, uidValidity, baselineDone: true } };
+      const full = new Map<string, InboundFull>();
+      if (opts.baseline || lastUid === undefined) return { items: [], full, state: { ...state, uidValidity, lastUid: uidNext - 1, baselineDone: true } };
+      if (uidNext - 1 <= lastUid) return { items: [], full, state: { ...state, uidValidity, baselineDone: true } };
+      const from = lastUid;
       const items: InboundItem[] = [];
-      let maxUid = lastUid;
-      for await (const m of client.fetch(`${lastUid + 1}:*`, { uid: true, envelope: true, internalDate: true, headers: ['in-reply-to', 'references', 'auto-submitted', 'x-auto-response-suppress', 'x-autoreply', 'precedence'] }, { uid: true })) {
-        if (m.uid <= lastUid) continue;
-        maxUid = Math.max(maxUid, m.uid);
-        const h = parseHeaderBlock(m.headers as Buffer | undefined);
-        const env = m.envelope;
-        items.push({
-          providerId: String(m.uid), from: String(env?.from?.[0]?.address ?? '').toLowerCase(), fromName: env?.from?.[0]?.name ?? undefined,
-          subject: env?.subject ?? '', receivedAt: toDate(m.internalDate), internetMessageId: env?.messageId ?? undefined,
-          inReplyTo: env?.inReplyTo ?? h['in-reply-to'], references: parseRefs(h['references']),
-          autoSubmitted: h['auto-submitted'] ?? h['x-auto-response-suppress'] ?? h['x-autoreply']
+      let maxUid = from;
+      await step('fetch', async () => {
+        for await (const m of client.fetch(`${from + 1}:*`, { uid: true, envelope: true, internalDate: true, headers: ['in-reply-to', 'references', 'auto-submitted', 'x-auto-response-suppress', 'x-autoreply', 'precedence'] }, { uid: true })) {
+          if (m.uid <= from) continue;
+          maxUid = Math.max(maxUid, m.uid);
+          const h = parseHeaderBlock(m.headers as Buffer | undefined);
+          const env = m.envelope;
+          items.push({
+            providerId: String(m.uid), from: String(env?.from?.[0]?.address ?? '').toLowerCase(), fromName: env?.from?.[0]?.name ?? undefined,
+            subject: env?.subject ?? '', receivedAt: toDate(m.internalDate), internetMessageId: env?.messageId ?? undefined,
+            inReplyTo: env?.inReplyTo ?? h['in-reply-to'], references: parseRefs(h['references']),
+            autoSubmitted: h['auto-submitted'] ?? h['x-auto-response-suppress'] ?? h['x-autoreply']
+          });
+        }
+      });
+      // The messages Hedwig needs in full come down in one command on the same connection.
+      const wanted = (await pick(items)).filter((id) => /^\d+$/.test(id));
+      if (wanted.length) {
+        await step('download', async () => {
+          const raws: { uid: number; source: Buffer; internalDate: unknown }[] = [];
+          for await (const m of client.fetch(wanted.join(','), { source: true, uid: true, internalDate: true }, { uid: true })) {
+            if (m.source) raws.push({ uid: m.uid, source: m.source, internalDate: m.internalDate });
+          }
+          for (const r of raws) full.set(String(r.uid), await parseRaw(String(r.uid), r.source, r.internalDate));
         });
       }
-      return { items, state: { ...state, uidValidity, lastUid: maxUid, baselineDone: true } };
-    });
-  }
-
-  async getMessage(providerId: string): Promise<InboundFull> {
-    return this.withImap(async (client) => {
-      await client.mailboxOpen('INBOX');
-      const m = await client.fetchOne(providerId, { source: true, uid: true, internalDate: true }, { uid: true });
-      if (!m || !m.source) throw new Error(`IMAP message ${providerId} not found`);
-      const p = await simpleParser(m.source);
-      const headers: Record<string, string> = {};
-      for (const [k, v] of p.headers) headers[k] = typeof v === 'string' ? v : Array.isArray(v) ? v.join(', ') : (v as any)?.text ?? JSON.stringify(v);
-      const fromAddr = String(p.from?.value?.[0]?.address ?? '').toLowerCase();
-      const toList = Array.isArray(p.to) ? p.to : p.to ? [p.to] : [];
-      const refs = Array.isArray(p.references) ? p.references : p.references ? [p.references] : [];
-      return {
-        providerId, from: fromAddr, fromName: p.from?.value?.[0]?.name, to: toList.flatMap((t) => t.value.map((a) => String(a.address ?? '').toLowerCase())),
-        subject: p.subject ?? '', receivedAt: p.date ?? toDate(m.internalDate), internetMessageId: p.messageId, inReplyTo: p.inReplyTo,
-        references: refs, autoSubmitted: headers['auto-submitted'] ?? headers['x-auto-response-suppress'] ?? headers['x-autoreply'],
-        text: p.text ?? (p.html ? String(p.html).replace(/<[^>]+>/g, ' ') : ''), html: p.html ? String(p.html) : undefined, headers
-      };
+      return { items, full, state: { ...state, uidValidity, lastUid: maxUid, baselineDone: true } };
     });
   }
 
   async findSent(internetMessageId: string) {
-    return this.withImap(async (client) => {
-      const path = pickSentFolder(await client.list());
+    return this.withImap(MAIL_TIMEOUTS.inboxRound, async (client, step) => {
+      const path = pickSentFolder(await step('open inbox', () => client.list()));
       if (!path) return { found: false };
-      await client.mailboxOpen(path, { readOnly: true });
-      const uids = await client.search({ header: { 'message-id': internetMessageId } }, { uid: true });
+      await step('open inbox', () => client.mailboxOpen(path, { readOnly: true }));
+      const uids = await step('fetch', () => client.search({ header: { 'message-id': internetMessageId } }, { uid: true }));
       return { found: Array.isArray(uids) && uids.length > 0 };
     });
   }

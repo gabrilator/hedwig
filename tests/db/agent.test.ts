@@ -28,8 +28,9 @@ const fakeProvider = {
     sent.push({ to: mail.to, subject: mail.subject, text: mail.text, html: mail.html, thread, sendId: mail.sendId });
     return ids;
   },
-  async fetchNew() { return { items: [], state: {} }; },
-  async getMessage(): Promise<any> { throw new Error('n/a'); },
+  async readInbox() { return { items: [], full: new Map(), state: {} }; },
+  async checkSend() {},
+  sendSession() { return { send: (m: any, t: any, p: any) => (fakeProvider as any).send(m, t, p), close: async () => {} }; },
   async findSent() { return { found: false }; }
 };
 vi.spyOn(providerMod, 'providerFor').mockImplementation(() => fakeProvider as any);

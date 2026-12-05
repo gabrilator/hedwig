@@ -81,17 +81,32 @@ link if it gets out. An app or an agent can read the same two addresses with a p
 - **Planner** (every minute): for each active campaign whose window is open in its own timezone, books today's missing sends
   spread across the remaining window with jitter, within the campaign's daily limit and each mailbox's daily limit and ramp.
   Follow-ups that are due take the first slots.
-- **Sender** (same tick): claims one due send at a time with an atomic update, renders the variables, sends through the
-  lead's mailbox (SMTP with Hedwig's own Message-ID, a copy appended to the Sent folder over IMAP; or Graph, where
-  follow-ups are `createReply` so they thread), records the event. Provider ids are stored *before* the send, so a crash is
+- **Mailbox lanes** (`src/lib/server/lanes.ts`): every worker process reads inboxes and sends in lanes, several mailboxes
+  at once (10 inbox lanes and 10 send lanes per worker, at most 3 at once against the same mail server). A worker claims a
+  mailbox with one atomic update that records which worker holds it and until when, so two workers never read the same
+  inbox or send from the same mailbox, and the mailboxes of a worker that stopped go to another one when its claim runs out.
+- **Sender** (a send lane, all the time): claims a mailbox that has emails due, then each due email of it with an atomic
+  update, renders the variables, sends through the lead's mailbox (SMTP with Hedwig's own Message-ID, a copy appended to
+  the Sent folder over IMAP; or Graph, where follow-ups are `createReply` so they thread), records the event. One SMTP
+  connection and one IMAP connection serve the whole run. Provider ids are stored *before* the send, so a crash is
   repaired by the reconciler from the Sent folder and a step is never sent twice.
-- **Inbox sync** (every five minutes): Graph delta or IMAP UIDs since last time; match, classify (bounce, out of office,
-  reply), update the lead, cancel the remaining steps, suppress on bounce or unsubscribe; then hand new replies to the agent.
-  A mailbox whose inbox cannot be read is marked not working at once, opens an alert on /admin/alerts, and shows its owner a red dot and a reconnect form on
-  Mailboxes (no email to anyone; ADMIN_EMAILS are emailed once per big event: 3 or more mailboxes down together, or one
-  down for a day, `src/lib/server/alerts.ts`): campaigns stop sending from
-  it and the rounds skip it. A failed login waits for the owner to reconnect; any other failure is tried again every hour
-  and the mailbox goes back to work by itself when it answers. /admin/system lists the ones not working.
+- **Inbox reading** (an inbox lane, every five minutes for each mailbox): Graph delta or IMAP UIDs since last time, and the
+  full text of the replies and bounces among them, over one connection and one login (Graph: one request per 20
+  messages); match, classify (bounce, out of office, reply), update the lead, cancel the remaining steps, suppress on
+  bounce or unsubscribe; then hand new replies to the agent. A message already stored is never stored twice.
+- **Time limits** (`src/lib/server/mail/errors.ts`): 5 s to connect and for the greeting, 15 s of silence in an IMAP command
+  (20 s in SMTP), 15 s per Graph request, 60 s for a whole inbox round and 30 s for one email. A failure records the step
+  it happened in (connect, login, open inbox, fetch, download, send), how long it took and the server's words.
+- **A mailbox that fails** (`src/lib/server/mailboxHealth.ts`): the first failure is tried again a minute later and nobody
+  is told. The second in a row marks it not working: campaigns stop sending from it, an alert opens on /admin/alerts, its
+  owner sees a red dot and a reconnect form on Mailboxes (no email to anyone; ADMIN_EMAILS are emailed once per big
+  event: 3 or more mailboxes down together, or one down for a day, `src/lib/server/alerts.ts`). It is tried again after
+  5 min, 15 min, 1 h, 3 h and then every 6 h, and goes back to work by itself when it answers. A refused login is marked at
+  once and waits for the owner to reconnect. An active campaign left with no working mailbox is paused by Hedwig, its
+  planned emails cancelled, its owner shown why in the app and the admins alerted; the owner resumes it.
+- **Health** (/admin/system): the workers and their lanes, the share of inbox rounds and emails on time over 24 h and 7
+  days, emails sent by day, by hour and by mailbox, each mailbox's last round and last failure, failures by step, and an
+  event log of what changed.
 - **Reply agent**: a reply is claimed atomically before Jev is called, so it is labelled once, retried at most twice after a
   failure, and never in parallel; a hard daily cap (`JEV_DAILY_CAP`) stops runaway usage. A status set by hand is final: the classifier skips that lead.
 - **Tracking**: one pixel per email on the tracking host; each person's opens recorded with their time, prefetch discounted.

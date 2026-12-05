@@ -28,7 +28,9 @@ persona). No company, product, school or domain name is hardwired in the UI, the
 6. **Scoping is structural.** Routes go through `ctx(locals)` and `ownedCampaign/ownedAccount`; every scoped document carries `space`.
    An MCP connection belongs to an account and acts in one of its workspaces at a time (`workspace_switch`); membership is read on every call.
    The one read across every space is `/admin` (`src/lib/server/admin.ts`), for the addresses in `ADMIN_EMAILS` only.
-7. **The worker is the only scheduler** (`src/worker/index.ts`, Agenda on `agendaJobs`). Never start crons in the SvelteKit server.
+7. **Worker processes are the only schedulers** (`src/worker/index.ts`, Agenda on `agendaJobs`, mailbox lanes in
+   `src/lib/server/lanes.ts`). Several may run at once: every piece of work is claimed in MongoDB with a lease (one atomic
+   `findOneAndUpdate`), so two workers never do the same thing. Never start crons in the SvelteKit server.
    The web enqueues work by inserting an Agenda-shaped job (`src/lib/server/jobs.ts`).
 8. **Motion is a courtesy:** short, never blocking, off under `prefers-reduced-motion`.
 9. **Jev is asked once per reply, and an agent never sends or writes.** Jev (`TYPESAFE_API_KEY`) is the only classifier:

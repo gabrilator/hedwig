@@ -27,8 +27,9 @@ const fake = {
     if (crashAfterProviderAccepts) throw new Error('socket hang up after 250 OK');
     return ids;
   },
-  async fetchNew() { return { items: [], state: {} }; },
-  async getMessage(): Promise<any> { throw new Error('n/a'); },
+  async readInbox() { return { items: [], full: new Map(), state: {} }; },
+  async checkSend() {},
+  sendSession() { return { send: (m: any, t: any, p: any) => (fake as any).send(m, t, p), close: async () => {} }; },
   async findSent(id: string) { return { found: sentByFake.some((s) => s.ids.internetMessageId === id) }; }
 };
 vi.spyOn(providerMod, 'providerFor').mockImplementation(() => fake as any);

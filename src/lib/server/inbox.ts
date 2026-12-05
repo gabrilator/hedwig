@@ -6,7 +6,7 @@ import { providerFor } from './mail/provider';
 import type { InboundFull, InboundItem } from './mail/types';
 import { escapeHtml, htmlToText, wrapEmailHtml } from './render';
 import { recordEvent } from './stats';
-import { alertMailboxDown, mailboxBack } from './alerts';
+import { describeFailure, pauseCampaignsWithoutMailbox, recordMailboxFailure, recordMailboxWorking, type Side } from './mailboxHealth';
 import type { CampaignDoc, EmailAccountDoc, LeadDoc, MessageDoc } from './types';
 
 const BOUNCE_FROM = /^(postmaster|mailer-daemon|mail-daemon|no-?reply@.*(microsoftexchange|outlook)|microsoftexchange)/i;
@@ -121,104 +121,123 @@ export async function applyBounce(db: Db, account: EmailAccountDoc, lead: LeadDo
   // self-pause: the mailbox's bounce share over the last 7 days (dailyStats, which the event above just fed)
   const r7 = await accountRates(db, account._id, new Date(), 7);
   const reason = selfPauseReason(account, r7.sent, r7.bounces);
-  if (reason) await c.emailAccounts.updateOne({ _id: account._id, status: 'active' }, { $set: { status: 'paused', pausedReason: reason } });
+  if (reason && (await c.emailAccounts.updateOne({ _id: account._id, status: 'active' }, { $set: { status: 'paused', pausedReason: reason } })).modifiedCount) {
+    await pauseCampaignsWithoutMailbox(db, { accountId: account._id });
+  }
 }
 
 export interface SyncCounts { items: number; replies: number; bounces: number; ooo: number; ignored: number; [k: string]: number }
 
-export async function syncAccount(db: Db, account: EmailAccountDoc): Promise<SyncCounts> {
+/** How often a working mailbox's inbox is read; a few seconds either way so rounds do not bunch up. */
+export const INBOX_EVERY_MS = 5 * 60_000;
+export const nextInboxRound = (now: Date, rnd = Math.random) => new Date(now.getTime() + INBOX_EVERY_MS + Math.round((rnd() - 0.5) * 60_000));
+
+/**
+ * One inbox round of one mailbox, over one connection: the new messages, the full text of those that are replies or
+ * bounces to Hedwig's emails, then each one applied. A mailbox whose last failure was on the sending side also logs in
+ * to send, so it comes back to work only when both directions work. When `lease` names a worker, the read position is
+ * saved only while that worker still holds the mailbox (lanes.ts), so a round cut off by a stopped worker is not
+ * saved over the round that took its place. A message already stored is never stored twice.
+ */
+export async function syncAccount(db: Db, account: EmailAccountDoc, opts: { lease?: string; now?: Date } = {}): Promise<SyncCounts> {
   const c = cols(db);
   const provider = providerFor(db, account);
   const counts: SyncCounts = { items: 0, replies: 0, bounces: 0, ooo: 0, ignored: 0 };
+  const started = Date.now();
+  const worker = opts.lease ?? '';
+  const decided = new Map<string, { bounce: boolean; match: Match | null }>();
+  let round;
   try {
     const baseline = !account.sync?.baselineDone;
-    const { items, state } = await provider.fetchNew(account.sync ?? {}, { baseline });
-    counts.items = items.length;
-    for (const item of items) {
-      try {
+    round = await provider.readInbox(account.sync ?? {}, { baseline }, async (items) => {
+      const wanted: string[] = [];
+      for (const item of items) {
+        if (item.internetMessageId && await c.messages.findOne({ accountId: account._id, direction: 'in', internetMessageId: item.internetMessageId }, { projection: { _id: 1 } })) continue;
         const bounce = looksLikeBounce(item);
         const match = bounce ? null : await matchItem(db, account, item);
-        if (!bounce && !match) { counts.ignored++; continue; }
-        const full = await provider.getMessage(item.providerId);
-        if (bounce) {
-          const lead = await bouncedLead(db, account, full);
-          if (lead) { await applyBounce(db, account, lead, full); counts.bounces++; } else counts.ignored++;
-          continue;
-        }
-        const campaign = await c.campaigns.findOne({ _id: match!.lead.campaignId });
-        if (isAutoReply(full)) { await applyOoo(db, account, campaign, match!.lead, full); counts.ooo++; }
-        else { await applyReply(db, account, campaign, match!.lead, full); counts.replies++; }
-      } catch (e: any) {
-        console.error(`[inbox] ${account.address} item ${item.providerId}: ${e?.message ?? e}`);
+        if (!bounce && !match) continue;
+        decided.set(item.providerId, { bounce, match });
+        wanted.push(item.providerId);
       }
-    }
-    // Providers preserve cursor state by spreading their input, which may contain a previous error and failure count.
-    const { lastError: _e, failures: _f, failingSince: _s, notifiedAt: _n, retry: _r, ...cleanState } = state as typeof state & EmailAccountDoc['sync'];
-    await c.emailAccounts.updateOne({ _id: account._id }, { $set: { sync: { ...cleanState, lastSyncAt: new Date() } } });
-    // It reads again: a mailbox Hedwig marked not working goes back to work. One the owner paused stays paused.
-    await c.emailAccounts.updateOne({ _id: account._id, status: 'error' }, { $set: { status: 'active' }, $unset: { pausedReason: '' } });
-    if (account.status === 'error' || account.sync?.failingSince) await mailboxBack(db, account._id);
-  } catch (e: any) {
-    await recordSyncFailure(db, account, e);
+      return wanted;
+    });
+  } catch (e) {
+    await recordSyncFailure(db, account, e, opts.now ?? new Date(), 'inbox', worker);
     throw e;
   }
+  counts.items = round.items.length;
+  for (const item of round.items) {
+    const d = decided.get(item.providerId);
+    const full = round.full.get(item.providerId);
+    if (!d || !full) { counts.ignored++; continue; }
+    try {
+      if (d.bounce) {
+        const lead = await bouncedLead(db, account, full);
+        if (lead) { await applyBounce(db, account, lead, full); counts.bounces++; } else counts.ignored++;
+        continue;
+      }
+      const campaign = await c.campaigns.findOne({ _id: d.match!.lead.campaignId });
+      if (isAutoReply(full)) { await applyOoo(db, account, campaign, d.match!.lead, full); counts.ooo++; }
+      else { await applyReply(db, account, campaign, d.match!.lead, full); counts.replies++; }
+    } catch (e: any) {
+      console.error(`[inbox] ${account.address} item ${item.providerId}: ${e?.message ?? e}`);
+    }
+  }
+  const now = opts.now ?? new Date();
+  const s = round.state;
+  const saved = await c.emailAccounts.updateOne(
+    { _id: account._id, ...(opts.lease ? { 'sync.leaseBy': opts.lease } : {}) },
+    { $set: {
+      'sync.lastSyncAt': now, 'sync.lastOkAt': now, 'sync.lastMs': Date.now() - started, 'sync.dueAt': nextInboxRound(now),
+      ...(s.baselineDone !== undefined ? { 'sync.baselineDone': s.baselineDone } : {}),
+      ...(s.lastUid !== undefined ? { 'sync.lastUid': s.lastUid } : {}),
+      ...(s.uidValidity !== undefined ? { 'sync.uidValidity': s.uidValidity } : {}),
+      ...(s.deltaLink !== undefined ? { 'sync.deltaLink': s.deltaLink } : {})
+    } }
+  );
+  if (!saved.matchedCount) {
+    console.warn(`[inbox] ${account.address}: another worker holds this mailbox now; this round's read position was not saved`);
+    return counts;
+  }
+  if (account.sync?.sendFailing) {
+    try { await provider.checkSend(); }
+    catch (e) { await recordSyncFailure(db, account, e, now, 'send', worker); throw e; }
+  }
+  await recordMailboxWorking(db, account, now, worker);
   return counts;
 }
 
-/** A mailbox marked not working for a reason other than its login is tried again this often, on its own. */
-export const RETRY_FAILED_MAILBOX_MS = 60 * 60_000;
-
 /** What a failed inbox round means, in words for the person who owns the mailbox. */
-export function describeSyncError(raw: string, host: string): string {
-  if (/ETIMEOUT|Socket timeout|timed? ?out|ETIMEDOUT|in required time|greeting/i.test(raw)) return `${host} stopped answering (${raw}). A changed password or a locked mailbox at the provider often looks like this.`;
-  if (/ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ECONNRESET|getaddrinfo/i.test(raw)) return `Hedwig could not connect to ${host} (${raw}). Check the server name and that the mailbox still exists.`;
-  return raw;
+export const describeSyncError = (raw: string, host: string, stage?: string): string => describeFailure(raw, host, stage);
+
+/** A failed round of one mailbox (mailboxHealth.ts: tried again in a minute, then marked not working). */
+export async function recordSyncFailure(db: Db, account: EmailAccountDoc, e: unknown, now = new Date(), side: Side = 'inbox', worker = ''): Promise<'retry' | 'down' | 'left'> {
+  return recordMailboxFailure(db, account, e, side, now, worker);
 }
 
 /**
- * One failed round marks the mailbox not working (status 'error'): the worker stops reading it every round, campaigns stop
- * sending from it, the Mailboxes screen and the banner and a red dot say why, and one alert opens on /admin/alerts
- * (alerts.ts; nobody is emailed unless it turns into a big event). A dead server used to be retried every round, each one waiting out its timeouts.
- * A login failure waits for the owner to reconnect; anything else is tried again every RETRY_FAILED_MAILBOX_MS, and
- * the first round that works puts it back to work and clears all of this. A mailbox the owner paused is left as it is.
+ * Every mailbox whose inbox round is due, read now in this process, a few at a time (lanes.ts runs the same claim in
+ * every worker, all the time). Returns the totals.
  */
-export async function recordSyncFailure(db: Db, account: EmailAccountDoc, e: unknown, now = new Date()): Promise<void> {
-  const c = cols(db);
-  const raw = String((e as any)?.message ?? e).slice(0, 400);
-  const host = account.imap?.host ?? (account.kind === 'microsoft' ? 'Microsoft' : 'the mail server');
-  const authProblem = /invalid_grant|AADSTS|401|Authentication|AUTHENTICATIONFAILED|Invalid credentials|Login failed/i.test(raw);
-  const message = authProblem ? raw : describeSyncError(raw, host);
-  const reason = authProblem
-    ? `Login failed while reading the inbox: ${raw}. Reconnect the mailbox.`
-    : `Not working: ${message} Hedwig tries again every hour on its own; Resume tries at the next round.`;
-  console.error(`[inbox-sync] ${account.address} marked not working: ${raw}`);
-  try {
-    await c.emailAccounts.updateOne({ _id: account._id }, {
-      $set: { 'sync.lastError': message, 'sync.lastSyncAt': now, 'sync.retry': !authProblem },
-      $inc: { 'sync.failures': 1 }
-    });
-    await c.emailAccounts.updateOne({ _id: account._id, status: { $in: ['active', 'error'] } }, { $set: { status: 'error', pausedReason: reason } });
-    await c.emailAccounts.updateOne({ _id: account._id, 'sync.failingSince': { $exists: false } }, { $set: { 'sync.failingSince': now } });
-    const marked = await c.emailAccounts.findOne({ _id: account._id }, { projection: { status: 1 } });
-    if (marked?.status === 'error') await alertMailboxDown(db, account, message, authProblem, now);
-  } catch (err: any) {
-    console.error(`[inbox] ${account.address}: could not record the failure: ${err?.message ?? err}`);
-  }
-}
-
-export async function syncAll(db: Db): Promise<SyncCounts & { accounts: number; errors: number }> {
-  // Working mailboxes every round; one marked not working (not for its login) once an hour, to see if it is back.
-  const accounts = await cols(db).emailAccounts.find({ $or: [
-    { status: 'active' },
-    { status: 'error', 'sync.retry': true, 'sync.lastSyncAt': { $lte: new Date(Date.now() - RETRY_FAILED_MAILBOX_MS) } }
-  ] }).toArray();
-  const total: SyncCounts & { accounts: number; errors: number } = { items: 0, replies: 0, bounces: 0, ooo: 0, ignored: 0, accounts: accounts.length, errors: 0 };
-  for (const a of accounts) {
-    try {
-      const r = await syncAccount(db, a);
-      for (const k of ['items', 'replies', 'bounces', 'ooo', 'ignored'] as const) total[k] += r[k];
-    } catch (e: any) { total.errors++; console.error(`[inbox-sync] ${a.address}: ${String(e?.message ?? e).slice(0, 300)}`); }
-  }
+export async function syncAll(db: Db, opts: { worker?: string; concurrency?: number } = {}): Promise<SyncCounts & { accounts: number; errors: number }> {
+  const { claimInbox, releaseInbox } = await import('./lanes');
+  const worker = opts.worker ?? `inline-${process.pid}`;
+  const total: SyncCounts & { accounts: number; errors: number } = { items: 0, replies: 0, bounces: 0, ooo: 0, ignored: 0, accounts: 0, errors: 0 };
+  const seen = new Set<string>(); // each mailbox once per call, even when its round could not record a next time
+  const run = async () => {
+    for (;;) {
+      const a = await claimInbox(db, worker, new Date(), { skipIds: [...seen] });
+      if (!a) return;
+      seen.add(a._id.toHexString());
+      total.accounts++;
+      try {
+        const r = await syncAccount(db, a, { lease: worker });
+        for (const k of ['items', 'replies', 'bounces', 'ooo', 'ignored'] as const) total[k] += r[k];
+      } catch (e: any) { total.errors++; console.error(`[inbox-sync] ${a.address}: ${String(e?.message ?? e).slice(0, 300)}`); }
+      finally { await releaseInbox(db, a._id, worker); }
+    }
+  };
+  await Promise.all(Array.from({ length: opts.concurrency ?? 4 }, run));
   return total;
 }
 

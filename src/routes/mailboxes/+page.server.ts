@@ -8,6 +8,7 @@ import { masterKeyProblem, microsoftConfigured } from '$lib/server/env';
 import { seal } from '$lib/server/crypto';
 import { ImapSmtpProvider } from '$lib/server/mail/imapSmtp';
 import { mailboxBack } from '$lib/server/alerts';
+import { pauseCampaignsWithoutMailbox } from '$lib/server/mailboxHealth';
 import { isTimezone, timezoneOptions } from '$lib/server/timezones';
 import { providerFor } from '$lib/server/mail/provider';
 
@@ -30,8 +31,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 };
 
 export const actions: Actions = {
-  pause: async ({ request, locals }) => { const c = ctx(locals); const db = await getDb(); const a = await ownedAccount(db, c, str(await request.formData(), 'id')); await cols(db).emailAccounts.updateOne({ _id: a._id }, { $set: { status: 'paused', pausedReason: 'Paused by you' } }); return { ok: true }; },
-  resume: async ({ request, locals }) => { const c = ctx(locals); const db = await getDb(); const a = await ownedAccount(db, c, str(await request.formData(), 'id')); await cols(db).emailAccounts.updateOne({ _id: a._id }, { $set: { status: 'active' }, $unset: { pausedReason: '' } }); return { ok: true }; },
+  pause: async ({ request, locals }) => { const c = ctx(locals); const db = await getDb(); const a = await ownedAccount(db, c, str(await request.formData(), 'id')); await cols(db).emailAccounts.updateOne({ _id: a._id }, { $set: { status: 'paused', pausedReason: 'Paused by you' } }); await pauseCampaignsWithoutMailbox(db, { accountId: a._id }); return { ok: true }; },
+  resume: async ({ request, locals }) => { const c = ctx(locals); const db = await getDb(); const a = await ownedAccount(db, c, str(await request.formData(), 'id')); await cols(db).emailAccounts.updateOne({ _id: a._id }, { $set: { status: 'active' }, $unset: { pausedReason: '', 'sync.dueAt': '', sendLease: '' } }); return { ok: true }; },
   sync: async ({ request, locals }) => { const c = ctx(locals); const db = await getDb(); const a = await ownedAccount(db, c, str(await request.formData(), 'id')); await enqueue(db, 'sync-account', { accountId: a._id.toHexString() }); return { ok: true, note: `Sync of ${a.address} queued` }; },
   dns: async ({ request, locals }) => { const c = ctx(locals); const db = await getDb(); const a = await ownedAccount(db, c, str(await request.formData(), 'id')); await enqueue(db, 'dns-check', { accountId: a._id.toHexString() }); return { ok: true, note: `DNS check of ${a.address} queued` }; },
   test: async ({ request, locals }) => {
@@ -75,7 +76,7 @@ export const actions: Actions = {
     if (!r.ok) return fail(400, { error: `${a.address} not reconnected: ${r.detail}` });
     await cols(db).emailAccounts.updateOne({ _id: a._id }, {
       $set: { secrets, status: 'active' },
-      $unset: { pausedReason: '', 'sync.lastError': '', 'sync.failures': '', 'sync.failingSince': '', 'sync.notifiedAt': '', 'sync.retry': '' }
+      $unset: { pausedReason: '', 'sync.lastError': '', 'sync.failures': '', 'sync.failingSince': '', 'sync.notifiedAt': '', 'sync.retry': '', 'sync.dueAt': '', 'sync.lastFail': '', 'sync.sendFailing': '', sendLease: '' }
     });
     await mailboxBack(db, a._id);
     await enqueue(db, 'sync-account', { accountId: a._id.toHexString() });

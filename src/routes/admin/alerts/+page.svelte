@@ -33,6 +33,7 @@
     <select class="in" name="kind" onchange={(e) => e.currentTarget.form?.requestSubmit()}>
       <option value="all" selected={data.query.kind === 'all'}>Any</option>
       <option value="mailbox" selected={data.query.kind === 'mailbox'}>One mailbox</option>
+      <option value="campaign" selected={data.query.kind === 'campaign'}>Campaign paused</option>
       <option value="outage" selected={data.query.kind === 'outage'}>Big event</option>
     </select>
   </label>
