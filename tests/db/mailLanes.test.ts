@@ -17,6 +17,7 @@ import { claimInbox, releaseInbox, startLanes } from '../../src/lib/server/lanes
 import { claimSendMailbox, releaseSend, SEND_LEASE_MS } from '../../src/lib/server/mailboxLeases';
 import { runSender, sendFromMailbox } from '../../src/lib/server/sender';
 import { campaignAlertKey, pauseCampaignsWithoutMailbox } from '../../src/lib/server/mailboxHealth';
+import { mailboxAlertKey } from '../../src/lib/server/alerts';
 import { fakeImap, fakeSmtp, type FakeMessage, type ImapStep } from '../fakeMailServer';
 import type { CampaignDoc, EmailAccountDoc, LeadDoc, SendDoc } from '../../src/lib/server/types';
 
@@ -287,6 +288,7 @@ describe('sending', () => {
       expect(await c.sends.countDocuments({ status: 'planned' })).toBe(0);
       expect(await c.sends.countDocuments({ status: 'cancelled', reason: 'campaign paused: no working mailbox' })).toBeGreaterThan(0);
       expect(await c.alerts.findOne({ key: campaignAlertKey(campaignId), open: true })).toMatchObject({ kind: 'campaign', owner: 'owner@example.com' });
+      expect(await c.alerts.findOne({ key: mailboxAlertKey(acc._id), open: true })).toMatchObject({ kind: 'mailbox', title: `${acc.address}: emails cannot be sent` });
     } finally { await smtp.close(); }
   });
 

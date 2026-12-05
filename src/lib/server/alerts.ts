@@ -46,11 +46,11 @@ export async function closeAlert(db: Db, key: string, now = new Date()): Promise
 }
 
 /** A mailbox whose inbox cannot be read: one open alert while it lasts. */
-export async function alertMailboxDown(db: Db, account: EmailAccountDoc, problem: string, loginFailed: boolean, now = new Date()): Promise<AlertDoc> {
+export async function alertMailboxDown(db: Db, account: EmailAccountDoc, problem: string, loginFailed: boolean, now = new Date(), side: 'inbox' | 'send' = 'inbox'): Promise<AlertDoc> {
   const owner = await cols(db).users.findOne({ _id: account.ownerUserId }, { projection: { email: 1 } });
   return openAlert(db, {
     key: mailboxAlertKey(account._id), kind: 'mailbox', severity: 'warning',
-    title: loginFailed ? `${account.address}: login failed` : `${account.address}: inbox cannot be read`,
+    title: loginFailed ? `${account.address}: login failed` : side === 'send' ? `${account.address}: emails cannot be sent` : `${account.address}: inbox cannot be read`,
     detail: problem, space: account.space, accountId: account._id, address: account.address, owner: owner?.email
   }, now);
 }
