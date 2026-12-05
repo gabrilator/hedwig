@@ -6,6 +6,8 @@ import { LOCK_LEASE_MS } from './operations';
 
 const DAY = 864e5;
 const LATE_MS = 10 * 60_000;
+/** days of sends on the chart and in its total */
+const DAYS_SHOWN = 15;
 interface SendFacets {
   week: { n: number; onTime: number }[];
   day: { n: number; onTime: number; avgLate: number; maxLate: number }[];
@@ -29,7 +31,7 @@ export async function systemOverview(db: Db, now = new Date()) {
   const pingMs = Date.now() - pingStart;
   const rounds = db.collection('mailRounds');
   const onTimeInbox = { $cond: [{ $and: ['$ok', { $or: [{ $eq: [{ $ifNull: ['$gapMs', null] }, null] }, { $lte: ['$gapMs', LATE_MS] }] }] }, 1, 0] };
-  const [worker, runs, wsLocks, campLocks, accounts, stuck, failedToday, slow, inbox24, inbox7, sendWeek, byStage, events, perDay, perBox7, working, fresh] = await Promise.all([
+  const [worker, runs, wsLocks, campLocks, problemBoxes, activeBoxes, stuck, failedToday, slow, inbox24, inbox7, sendWeek, byStage, events, perDay, perBox7, working, fresh, totalBoxes, notWorking] = await Promise.all([
     workerStatus(db),
     c.jobRuns.aggregate<{ _id: string; runs: number; failed: number; avgMs: number; maxMs: number; last: Date; lastOk: boolean; lastError: string | null; running: number }>([
       { $match: { startedAt: { $gte: since } } },
@@ -44,7 +46,9 @@ export async function systemOverview(db: Db, now = new Date()) {
     ]).toArray(),
     db.collection('workspaceLocks').find({}, { limit: 50 }).toArray(),
     c.campaigns.find({ editLock: { $exists: true } }, { projection: { name: 1, space: 1, editLockedAt: 1 }, limit: 50 }).toArray(),
-    c.emailAccounts.find({}, { projection: { secrets: 0, dns: 0 }, sort: { status: 1, address: 1 }, limit: 500 }).toArray(),
+    // Every mailbox with a problem first, then the working ones read longest ago; the counts cover all of them.
+    c.emailAccounts.find({ $or: [{ status: { $ne: 'active' } }, { 'sync.failures': { $gte: 1 } }] }, { projection: { secrets: 0, dns: 0 }, sort: { status: 1, address: 1 }, limit: 300 }).toArray(),
+    c.emailAccounts.find({ status: 'active', 'sync.failures': { $exists: false } }, { projection: { secrets: 0, dns: 0 }, sort: { 'sync.lastOkAt': 1 }, limit: 300 }).toArray(),
     c.sends.countDocuments({ status: { $in: ['claimed', 'unknown'] } }),
     c.sends.countDocuments({ status: 'failed', dueAt: { $gte: since } }),
     db.collection('slowNavs').find({ at: { $gte: since } }, { sort: { at: -1 }, limit: 40 }).toArray(),
@@ -69,11 +73,14 @@ export async function systemOverview(db: Db, now = new Date()) {
       { $sort: { n: -1 } }
     ]).toArray(),
     db.collection('workerEvents').find({}, { sort: { at: -1 }, limit: 150 }).toArray(),
-    c.dailyStats.aggregate<{ _id: string; sent: number; replies: number; bounces: number }>([{ $match: { day: { $gte: dayKey(new Date(now.getTime() - 13 * DAY)) } } }, { $group: { _id: '$day', sent: { $sum: '$sent' }, replies: { $sum: '$replies' }, bounces: { $sum: '$bounces' } } }, { $sort: { _id: 1 } }]).toArray(),
+    c.dailyStats.aggregate<{ _id: string; sent: number; replies: number; bounces: number }>([{ $match: { day: { $gte: dayKey(new Date(now.getTime() - (DAYS_SHOWN - 1) * DAY)) } } }, { $group: { _id: '$day', sent: { $sum: '$sent' }, replies: { $sum: '$replies' }, bounces: { $sum: '$bounces' } } }, { $sort: { _id: 1 } }]).toArray(),
     c.dailyStats.aggregate<{ _id: ObjectId; n: number }>([{ $match: { day: { $gte: dayKey(new Date(now.getTime() - 6 * DAY)) } } }, { $group: { _id: '$accountId', n: { $sum: '$sent' } } }]).toArray(),
     c.emailAccounts.countDocuments({ status: 'active' }),
-    c.emailAccounts.countDocuments({ status: 'active', 'sync.lastOkAt': { $gte: new Date(now.getTime() - LATE_MS) } })
+    c.emailAccounts.countDocuments({ status: 'active', 'sync.lastOkAt': { $gte: new Date(now.getTime() - LATE_MS) } }),
+    c.emailAccounts.estimatedDocumentCount(),
+    c.emailAccounts.countDocuments({ status: 'error' })
   ]);
+  const accounts = [...problemBoxes, ...activeBoxes];
   const [ownerRows, slowRows] = await Promise.all([
     c.users.find({ _id: { $in: [...new Set(accounts.map((a) => a.ownerUserId).filter(Boolean))] } }, { projection: { email: 1 } }).toArray(),
     c.users.find({ _id: { $in: [...new Set(slow.map((s: any) => s.userId))] } }, { projection: { email: 1 } }).toArray()
@@ -100,7 +107,10 @@ export async function systemOverview(db: Db, now = new Date()) {
     },
     // Every day and every hour, empty ones included, so the bars keep their places.
     volume: {
-      perDay: Array.from({ length: 14 }, (_, i) => dayKey(new Date(now.getTime() - (13 - i) * DAY))).map((day) => {
+      sent24: s24?.n ?? 0,
+      sentDays: perDay.reduce((a, d) => a + d.sent, 0),
+      days: DAYS_SHOWN,
+      perDay: Array.from({ length: DAYS_SHOWN }, (_, i) => dayKey(new Date(now.getTime() - (DAYS_SHOWN - 1 - i) * DAY))).map((day) => {
         const d = perDay.find((x) => x._id === day);
         return { day, sent: d?.sent ?? 0, replies: d?.replies ?? 0, bounces: d?.bounces ?? 0 };
       }),
@@ -111,6 +121,7 @@ export async function systemOverview(db: Db, now = new Date()) {
         return { hour: key, sent: perHour.find((x) => x._id === key)?.n ?? 0 };
       })
     },
+    mailboxCounts: { total: totalBoxes, notWorking, shown: accounts.length },
     mailboxes: accounts.map((a) => ({
       id: a._id.toHexString(), address: a.address, owner: owners.get(a.ownerUserId?.toHexString?.() ?? '') ?? null, space: a.space, kind: a.kind, status: a.status,
       host: a.kind === 'microsoft' ? 'Microsoft' : a.imap?.host ?? '', reason: a.pausedReason ?? null,

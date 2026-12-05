@@ -11,10 +11,11 @@ import { ObjectId, type Db } from 'mongodb';
 import { closeDb, cols, ensureIndexes, getDb } from '../../src/lib/server/db';
 import { seal } from '../../src/lib/server/crypto';
 import { MAIL_TIMEOUTS, MailStageError } from '../../src/lib/server/mail/errors';
-import { ImapSmtpProvider } from '../../src/lib/server/mail/imapSmtp';
+import { IMAP_ROUND_MAX, ImapSmtpProvider } from '../../src/lib/server/mail/imapSmtp';
 import { syncAccount } from '../../src/lib/server/inbox';
 import { claimInbox, releaseInbox, startLanes } from '../../src/lib/server/lanes';
-import { runSender } from '../../src/lib/server/sender';
+import { claimSendMailbox, releaseSend, SEND_LEASE_MS } from '../../src/lib/server/mailboxLeases';
+import { runSender, sendFromMailbox } from '../../src/lib/server/sender';
 import { campaignAlertKey, pauseCampaignsWithoutMailbox } from '../../src/lib/server/mailboxHealth';
 import { fakeImap, fakeSmtp, type FakeMessage, type ImapStep } from '../fakeMailServer';
 import type { CampaignDoc, EmailAccountDoc, LeadDoc, SendDoc } from '../../src/lib/server/types';
@@ -84,7 +85,42 @@ describe('a mail server that hangs or refuses', () => {
   });
 });
 
+describe('a login refused for now', () => {
+  it('NO [UNAVAILABLE] is retried in a minute like any failure, not marked for good', async () => {
+    const server = await fakeImap({ loginReply: 'NO [UNAVAILABLE] Temporary authentication failure, try again later' });
+    try {
+      const acc = mailbox(server.port);
+      await cols(db).emailAccounts.insertOne(acc);
+      const err = await syncAccount(db, acc).catch((e) => e);
+      expect(err).toMatchObject({ stage: 'login', auth: false });
+      const doc = await cols(db).emailAccounts.findOne({ _id: acc._id });
+      expect(doc).toMatchObject({ status: 'active', sync: { retry: true, failures: 1 } });
+      expect(doc?.sync.dueAt).toBeInstanceOf(Date);
+    } finally { await server.close(); }
+  });
+});
+
 describe('an inbox round', () => {
+  it('reads a backlog longer than one round over several rounds, the next one due at once', async () => {
+    const backlog = Array.from({ length: IMAP_ROUND_MAX + 5 }, (_, i) => msg(i + 1, { from: `news${i}@example.net`, inReplyTo: undefined }));
+    const server = await fakeImap({ messages: backlog });
+    try {
+      const c = cols(db);
+      const acc = mailbox(server.port);
+      await c.emailAccounts.insertOne(acc);
+      const first = await syncAccount(db, acc);
+      expect(first.items).toBe(IMAP_ROUND_MAX);
+      let doc = await c.emailAccounts.findOne({ _id: acc._id });
+      expect(doc?.sync.lastUid).toBe(IMAP_ROUND_MAX);
+      expect(doc!.sync.dueAt!.getTime()).toBeLessThanOrEqual(Date.now());
+      const second = await syncAccount(db, doc!);
+      expect(second.items).toBe(5);
+      doc = await c.emailAccounts.findOne({ _id: acc._id });
+      expect(doc?.sync.lastUid).toBe(IMAP_ROUND_MAX + 5);
+      expect(doc!.sync.dueAt!.getTime()).toBeGreaterThan(Date.now() + 60_000);
+    } finally { await server.close(); }
+  });
+
   it('downloads 20 replies over one connection and one login, and never stores one twice', async () => {
     const replies = Array.from({ length: 20 }, (_, i) => msg(i + 1));
     const others = [21, 22, 23].map((uid) => msg(uid, { from: `news${uid}@example.net`, inReplyTo: undefined }));
@@ -135,6 +171,21 @@ describe('lanes', () => {
     await releaseInbox(db, acc._id, 'w2'); // not the holder: nothing changes
     expect(await claimInbox(db, 'w2', now)).toBeNull();
     expect((await claimInbox(db, 'w2', new Date(now.getTime() + 4 * 60_000)))?.sync.leaseBy).toBe('w2'); // w1 stopped; its claim ran out
+  });
+
+  it('a mailbox\'s sending is held by one worker at a time; a lane that lost it stops before the next email', async () => {
+    const c = cols(db);
+    const acc = mailbox(1);
+    await c.emailAccounts.insertOne(acc);
+    const now = new Date();
+    expect((await claimSendMailbox(db, acc._id, 'w1', now))?.sendLease?.by).toBe('w1');
+    expect(await claimSendMailbox(db, acc._id, 'w2', now)).toBeNull();
+    await releaseSend(db, acc._id, 'w2');
+    expect(await claimSendMailbox(db, acc._id, 'w2', now)).toBeNull();
+    expect((await claimSendMailbox(db, acc._id, 'w2', new Date(now.getTime() + SEND_LEASE_MS + 1)))?.sendLease?.by).toBe('w2');
+    await releaseSend(db, acc._id, 'w2', new Date(now.getTime() + 60_000));
+    expect(await claimSendMailbox(db, acc._id, 'w1', now)).toBeNull();
+    expect(await sendFromMailbox(db, acc, now, { renew: async () => false })).toMatchObject({ sent: 0, stoppedBy: 'lease' });
   });
 
   it('one dead server does not hold up the others, and two workers never read the same inbox', async () => {
@@ -236,6 +287,20 @@ describe('sending', () => {
       expect(await c.sends.countDocuments({ status: 'planned' })).toBe(0);
       expect(await c.sends.countDocuments({ status: 'cancelled', reason: 'campaign paused: no working mailbox' })).toBeGreaterThan(0);
       expect(await c.alerts.findOne({ key: campaignAlertKey(campaignId), open: true })).toMatchObject({ kind: 'campaign', owner: 'owner@example.com' });
+    } finally { await smtp.close(); }
+  });
+
+  it('a server that goes silent after receiving an email: the send waits for the Sent-folder check and is not sent again', async () => {
+    const smtp = await fakeSmtp({ hangAt: 'data' });
+    try {
+      const c = cols(db);
+      const acc = mailbox(1, smtp.port);
+      await campaignWithDueSends(acc, 2);
+      expect(await runSender(db, new Date())).toMatchObject({ sent: 0, failed: 1 });
+      const claimed = await c.sends.find({ status: 'claimed' }).toArray();
+      expect(claimed).toHaveLength(1);
+      expect(claimed[0].ids?.internetMessageId).toBeTruthy();
+      expect(await c.sends.countDocuments({ status: 'planned' })).toBe(1);
     } finally { await smtp.close(); }
   });
 

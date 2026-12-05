@@ -32,7 +32,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 
 export const actions: Actions = {
   pause: async ({ request, locals }) => { const c = ctx(locals); const db = await getDb(); const a = await ownedAccount(db, c, str(await request.formData(), 'id')); await cols(db).emailAccounts.updateOne({ _id: a._id }, { $set: { status: 'paused', pausedReason: 'Paused by you' } }); await pauseCampaignsWithoutMailbox(db, { accountId: a._id }); return { ok: true }; },
-  resume: async ({ request, locals }) => { const c = ctx(locals); const db = await getDb(); const a = await ownedAccount(db, c, str(await request.formData(), 'id')); await cols(db).emailAccounts.updateOne({ _id: a._id }, { $set: { status: 'active' }, $unset: { pausedReason: '', 'sync.dueAt': '', sendLease: '' } }); return { ok: true }; },
+  resume: async ({ request, locals }) => { const c = ctx(locals); const db = await getDb(); const a = await ownedAccount(db, c, str(await request.formData(), 'id')); await cols(db).emailAccounts.updateOne({ _id: a._id }, { $set: { status: 'active' }, $unset: { pausedReason: '', 'sync.dueAt': '' } }); return { ok: true }; },
   sync: async ({ request, locals }) => { const c = ctx(locals); const db = await getDb(); const a = await ownedAccount(db, c, str(await request.formData(), 'id')); await enqueue(db, 'sync-account', { accountId: a._id.toHexString() }); return { ok: true, note: `Sync of ${a.address} queued` }; },
   dns: async ({ request, locals }) => { const c = ctx(locals); const db = await getDb(); const a = await ownedAccount(db, c, str(await request.formData(), 'id')); await enqueue(db, 'dns-check', { accountId: a._id.toHexString() }); return { ok: true, note: `DNS check of ${a.address} queued` }; },
   test: async ({ request, locals }) => {

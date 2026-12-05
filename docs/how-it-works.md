@@ -82,7 +82,8 @@ link if it gets out. An app or an agent can read the same two addresses with a p
   spread across the remaining window with jitter, within the campaign's daily limit and each mailbox's daily limit and ramp.
   Follow-ups that are due take the first slots.
 - **Mailbox lanes** (`src/lib/server/lanes.ts`): every worker process reads inboxes and sends in lanes, several mailboxes
-  at once (10 inbox lanes and 10 send lanes per worker, at most 3 at once against the same mail server). A worker claims a
+  at once (by default 20 inbox lanes and 10 send lanes per worker, at most 5 at once against the same IMAP server;
+  `HEDWIG_INBOX_LANES`, `HEDWIG_SEND_LANES`, `HEDWIG_LANES_PER_HOST`). A worker claims a
   mailbox with one atomic update that records which worker holds it and until when, so two workers never read the same
   inbox or send from the same mailbox, and the mailboxes of a worker that stopped go to another one when its claim runs out.
 - **Sender** (a send lane, all the time): claims a mailbox that has emails due, then each due email of it with an atomic
@@ -92,7 +93,7 @@ link if it gets out. An app or an agent can read the same two addresses with a p
   repaired by the reconciler from the Sent folder and a step is never sent twice.
 - **Inbox reading** (an inbox lane, every five minutes for each mailbox): Graph delta or IMAP UIDs since last time, and the
   full text of the replies and bounces among them, over one connection and one login (Graph: one request per 20
-  messages); match, classify (bounce, out of office, reply), update the lead, cancel the remaining steps, suppress on
+  messages); at most 500 messages a round, a longer backlog continues in the next rounds right away; match, classify (bounce, out of office, reply), update the lead, cancel the remaining steps, suppress on
   bounce or unsubscribe; then hand new replies to the agent. A message already stored is never stored twice.
 - **Time limits** (`src/lib/server/mail/errors.ts`): 5 s to connect and for the greeting, 15 s of silence in an IMAP command
   (20 s in SMTP), 15 s per Graph request, 60 s for a whole inbox round and 30 s for one email. A failure records the step

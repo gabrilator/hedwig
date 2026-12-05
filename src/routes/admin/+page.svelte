@@ -50,7 +50,7 @@
 
 <div class="wrap cards">
   <table>
-    <thead><tr><th>Account</th><th>Came from</th><th>Joined</th><th>Last seen</th><th class="rt">Mailboxes</th><th class="rt">Campaigns</th><th class="rt">Active</th><th class="rt">Sent, 30 days</th></tr></thead>
+    <thead><tr><th>Account</th><th>Came from</th><th>Joined</th><th>Last seen</th><th class="rt">Mailboxes</th><th class="rt">Campaigns</th><th class="rt">Active</th><th class="rt">Sent, 24 h</th><th class="rt">Sent, 15 days</th></tr></thead>
     <tbody>
       {#each data.rows as r}
         <tr>
@@ -61,7 +61,8 @@
           <td class="rt num" data-l="Mailboxes">{r.mailboxes}</td>
           <td class="rt num" data-l="Campaigns">{r.campaigns}</td>
           <td class="rt num" data-l="Active">{#if r.active}<span class="g">{r.active}</span>{:else}0{/if}</td>
-          <td class="rt num" data-l="Sent, 30 days">{n(r.sent30)}</td>
+          <td class="rt num" data-l="Sent, 24 h">{n(r.sent24)}</td>
+          <td class="rt num" data-l="Sent, 15 days">{n(r.sent15)}</td>
         </tr>
       {:else}
         <tr><td colspan="8" class="mute">No accounts yet.</td></tr>

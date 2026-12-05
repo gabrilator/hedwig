@@ -11,7 +11,6 @@
   const until = (d: string | Date | null) => { if (!d) return 'now'; const ms = new Date(d).getTime() - Date.now(); return ms <= 0 ? 'now' : `in ${mins(ms)}`; };
   const hourLabel = (h: string) => new Date(h).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const r = $derived(data.reliability);
-  const down = $derived(data.mailboxes.filter((m) => m.status === 'error'));
   const liveWorkers = $derived(data.workers.filter((w) => !w.stale));
   const maxDay = $derived(Math.max(1, ...data.volume.perDay.map((d) => d.sent)));
   const maxHour = $derived(Math.max(1, ...data.volume.perHour.map((h) => h.sent)));
@@ -32,7 +31,8 @@
   <div class="kpi" class:warn={!liveWorkers.length || liveWorkers.length < data.workers.length}><div class="lbl">Workers</div><div class="v num">{liveWorkers.length}</div><div class="s">{liveWorkers.length ? `last heartbeat ${data.worker.heartbeatSec} s ago` : 'none is running'}{data.workers.length > liveWorkers.length ? ` · ${data.workers.length - liveWorkers.length} silent` : ''}</div></div>
   <div class="kpi" class:warn={below(r.inbox24.pct)}><div class="lbl">Inboxes read on time</div><div class="v num">{pct(r.inbox24.pct)}</div><div class="s">of {r.inbox24.rounds} rounds in 24 h · {pct(r.inbox7.pct)} in 7 days</div></div>
   <div class="kpi" class:warn={below(r.send24.pct)}><div class="lbl">Emails sent on time</div><div class="v num">{pct(r.send24.pct)}</div><div class="s">of {r.send24.sent} in 24 h · {pct(r.send7.pct)} of {r.send7.sent} in 7 days</div></div>
-  <div class="kpi" class:warn={down.length > 0}><div class="lbl">Mailboxes not working</div><div class="v num">{down.length}</div><div class="s">of {data.mailboxes.length}</div></div>
+  <div class="kpi"><div class="lbl">Emails sent</div><div class="v num">{data.volume.sent24}</div><div class="s">in 24 h · {data.volume.sentDays} in {data.volume.days} days</div></div>
+  <div class="kpi" class:warn={data.mailboxCounts.notWorking > 0}><div class="lbl">Mailboxes not working</div><div class="v num">{data.mailboxCounts.notWorking}</div><div class="s">of {data.mailboxCounts.total}</div></div>
   <div class="kpi" class:warn={data.sends.stuck > 0}><div class="lbl">Sends unsettled</div><div class="v num">{data.sends.stuck}</div><div class="s">{data.sends.failedToday} failed in 24 h</div></div>
 </div>
 
@@ -87,7 +87,7 @@
 <div class="panel" style="margin-bottom:18px">
   <div class="hd"><h3>Emails sent</h3><span class="lbl">every workspace</span></div>
   <div class="bd">
-    <div class="lbl" style="margin-bottom:6px">Per day, last 14 days</div>
+    <div class="lbl" style="margin-bottom:6px">Per day, last {data.volume.days} days</div>
     <div class="vbars">
       {#each data.volume.perDay as d (d.day)}
         <div class="vbar" title="{d.day}: {d.sent} sent, {d.replies} replies, {d.bounces} bounces"><span class="n">{d.sent}</span><span class="col"><i style="height:{Math.round((d.sent / maxDay) * 100)}%"></i></span><span class="x">{d.day.slice(5)}</span></div>
@@ -103,12 +103,12 @@
 </div>
 
 <div class="panel" style="margin-bottom:18px">
-  <div class="hd"><h3>Mailboxes</h3><span class="lbl">every workspace · not working first</span></div>
+  <div class="hd"><h3>Mailboxes</h3><span class="lbl">every workspace · problems first, then the ones read longest ago{data.mailboxCounts.shown < data.mailboxCounts.total ? ` · ${data.mailboxCounts.shown} of ${data.mailboxCounts.total}` : ''}</span></div>
   <div class="wrap cards">
     <table>
       <thead><tr><th>Mailbox</th><th>Status</th><th>Inbox read</th><th>Next round</th><th class="rt">Failed in a row</th><th>Last failure</th><th class="rt">Sent, 24 h</th><th class="rt">Sent, 7 days</th><th>Last sent</th><th>Now</th></tr></thead>
       <tbody>
-        {#each [...down, ...data.mailboxes.filter((m) => m.status !== 'error')] as m (m.id)}
+        {#each data.mailboxes as m (m.id)}
           <tr>
             <td class="full nolbl"><span class="nm">{m.address}</span><span class="sm">{m.owner ?? 'no owner'} · {m.host}</span></td>
             <td data-l="Status"><span class:r={m.status === 'error'}>{m.status === 'error' ? 'not working' : m.status}</span>{#if m.status !== 'active' && m.reason}<span class="sm">{m.reason}</span>{/if}</td>

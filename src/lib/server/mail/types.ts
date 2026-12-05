@@ -38,7 +38,8 @@ export interface SendSession {
   close(): Promise<void>;
 }
 
-export interface InboxRound { items: InboundItem[]; full: Map<string, InboundFull>; state: SyncState }
+/** `more`: the round stopped at its limit and more messages wait; the next round should follow at once. */
+export interface InboxRound { items: InboundItem[]; full: Map<string, InboundFull>; state: SyncState; more?: boolean }
 
 export interface MailProvider {
   kind: 'microsoft' | 'imapSmtp';

@@ -7,7 +7,8 @@ Everything needed to run Hedwig on your own server. The short version is in the 
 Hedwig is one Node service plus MongoDB. The web server and the workers run as separate processes; `npm start` runs the
 web server and `HEDWIG_WORKERS` workers (default 2) in one container, which is the simplest setup. The workers share the
 work through claims in MongoDB, so more than one can run, in one container or in several; when one stops, the others
-carry on.
+carry on. Each worker reads 20 inboxes and sends from 10 mailboxes at once, at most 5 against the same mail server
+(`HEDWIG_INBOX_LANES`, `HEDWIG_SEND_LANES`, `HEDWIG_LANES_PER_HOST`).
 
 **Docker Compose** (app + MongoDB, the quickest self-hosted way):
 

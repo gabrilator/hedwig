@@ -191,7 +191,7 @@ export async function syncAccount(db: Db, account: EmailAccountDoc, opts: { leas
   const saved = await c.emailAccounts.updateOne(
     { _id: account._id, ...(opts.lease ? { 'sync.leaseBy': opts.lease } : {}) },
     { $set: {
-      'sync.lastSyncAt': now, 'sync.lastOkAt': now, 'sync.lastMs': Date.now() - started, 'sync.dueAt': nextInboxRound(now),
+      'sync.lastSyncAt': now, 'sync.lastOkAt': now, 'sync.lastMs': Date.now() - started, 'sync.dueAt': round.more ? now : nextInboxRound(now),
       ...(s.baselineDone !== undefined ? { 'sync.baselineDone': s.baselineDone } : {}),
       ...(s.lastUid !== undefined ? { 'sync.lastUid': s.lastUid } : {}),
       ...(s.uidValidity !== undefined ? { 'sync.uidValidity': s.uidValidity } : {}),

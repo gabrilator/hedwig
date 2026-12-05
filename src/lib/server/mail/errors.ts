@@ -60,7 +60,15 @@ export const TIMEOUT_RE = /ETIMEOUT|ETIMEDOUT|Socket timeout|timed? ?out|in requ
 /** A connection that could not be made or was cut. */
 export const NETWORK_RE = /ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ECONNRESET|ECONNECTION|ESOCKET|EDNS|getaddrinfo/i;
 const NETWORK_CODES = ['ECONNECTION', 'ETIMEDOUT', 'ESOCKET', 'EDNS', 'EAUTH', 'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ECONNRESET'];
-export const looksLikeAuth = (e: unknown, reply = replyOf(e)) => (e as any)?.authenticationFailed === true || (e as any)?.code === 'EAUTH' || AUTH_RE.test(reply);
+/** A refused login the server says is temporary (busy, too many connections): retried like any failure. */
+const TEMPORARY_LOGIN_RE = /\[(UNAVAILABLE|LIMIT|INUSE)\]|temporar|too many|try again later/i;
+/** A login the server refused for good (wrong password, revoked token): retrying will not help until the owner reconnects. */
+export const looksLikeAuth = (e: unknown, reply = replyOf(e)): boolean => {
+  const x = e as any;
+  if (TEMPORARY_LOGIN_RE.test(reply) || ['UNAVAILABLE', 'LIMIT', 'INUSE'].includes(x?.serverResponseCode)) return false;
+  if (x?.code === 'EAUTH') return !(x?.responseCode >= 400 && x?.responseCode < 500); // SMTP 4xx is "try later"
+  return x?.authenticationFailed === true || AUTH_RE.test(reply);
+};
 
 /** Wraps a library error with the step it happened in. A MailStageError passes through unchanged. */
 export function stageError(e: unknown, stage: MailStage, startedAt: number): MailStageError {

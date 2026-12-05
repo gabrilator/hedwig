@@ -10,7 +10,7 @@ import type { SpaceKey, UserDoc } from './types';
 const DAY = 864e5;
 const dayOf = (d: Date) => d.toISOString().slice(0, 10);
 
-export interface AdminRow { id: string; email: string; name: string; joined: Date; lastSeen: Date | null; source: UserSource | null; mailboxes: number; campaigns: number; active: number; sent30: number }
+export interface AdminRow { id: string; email: string; name: string; joined: Date; lastSeen: Date | null; source: UserSource | null; mailboxes: number; campaigns: number; active: number; sent24: number; sent15: number }
 
 /**
  * Who signed up and what they did since: the one read across every space, for /admin only (ADMIN_EMAILS).
@@ -31,7 +31,8 @@ export async function adminOverview(db: Db, now = new Date(), limit = 100) {
     ]).toArray(),
     c.users.aggregate<{ _id: string | null; n: number; active: number }>([
       { $match: { createdAt: { $gte: since(30) } } },
-      { $group: { _id: '$source.label', n: { $sum: 1 }, active: { $sum: { $cond: [{ $or: [{ $gt: ['$lastLoginAt', null] }, { $gt: ['$lastSeenAt', null] }] }, 1, 0] } } } },
+      // Came back: logged in again, or used Hedwig more than an hour after signing up (the sign-up visit itself sets lastSeenAt).
+      { $group: { _id: '$source.label', n: { $sum: 1 }, active: { $sum: { $cond: [{ $or: [{ $gt: ['$lastLoginAt', null] }, { $gt: ['$lastSeenAt', { $add: ['$createdAt', 60 * 60_000] }] }] }, 1, 0] } } } },
       { $sort: { n: -1 } },
       { $limit: 25 }
     ]).toArray()
@@ -43,19 +44,23 @@ export async function adminOverview(db: Db, now = new Date(), limit = 100) {
   for (const o of orgs) for (const m of o.members) spacesOf.get(m.userId.toHexString())?.push(orgSpace(o._id));
   const keys = [...new Set([...spacesOf.values()].flat())];
 
-  const [boxes, camps, sent] = await Promise.all([
+  const [boxes, camps, sent, sentDay] = await Promise.all([
     c.emailAccounts.aggregate<{ _id: SpaceKey; n: number }>([{ $match: { space: { $in: keys } } }, { $group: { _id: '$space', n: { $sum: 1 } } }]).toArray(),
     c.campaigns.aggregate<{ _id: SpaceKey; n: number; active: number }>([
       { $match: { space: { $in: keys } } },
       { $group: { _id: '$space', n: { $sum: 1 }, active: { $sum: { $cond: [{ $eq: ['$status', 'active'] }, 1, 0] } } } }
     ]).toArray(),
     c.dailyStats.aggregate<{ _id: SpaceKey; n: number }>([
-      { $match: { space: { $in: keys }, day: { $gte: dayOf(since(29)) } } },
+      { $match: { space: { $in: keys }, day: { $gte: dayOf(since(14)) } } },
       { $group: { _id: '$space', n: { $sum: '$sent' } } }
+    ]).toArray(),
+    c.sends.aggregate<{ _id: SpaceKey; n: number }>([
+      { $match: { sentAt: { $gte: since(1) }, status: 'sent', space: { $in: keys } } },
+      { $group: { _id: '$space', n: { $sum: 1 } } }
     ]).toArray()
   ]);
   const by = <T extends { _id: SpaceKey }>(rows: T[]) => new Map(rows.map((r) => [r._id, r]));
-  const boxMap = by(boxes), campMap = by(camps), sentMap = by(sent);
+  const boxMap = by(boxes), campMap = by(camps), sentMap = by(sent), dayMap = by(sentDay);
   const sum = (spaces: SpaceKey[], pick: (k: SpaceKey) => number) => spaces.reduce((a, k) => a + pick(k), 0);
 
   const rows: AdminRow[] = users.map((u) => {
@@ -70,7 +75,8 @@ export async function adminOverview(db: Db, now = new Date(), limit = 100) {
       mailboxes: sum(spaces, (k) => boxMap.get(k)?.n ?? 0),
       campaigns: sum(spaces, (k) => campMap.get(k)?.n ?? 0),
       active: sum(spaces, (k) => campMap.get(k)?.active ?? 0),
-      sent30: sum(spaces, (k) => sentMap.get(k)?.n ?? 0)
+      sent24: sum(spaces, (k) => dayMap.get(k)?.n ?? 0),
+      sent15: sum(spaces, (k) => sentMap.get(k)?.n ?? 0)
     };
   });
 

@@ -46,7 +46,8 @@ function run(name, entry) {
 }
 
 run('web', 'build/index.js');
-for (let i = 1; i <= WORKERS; i++) run(`worker-${i}`, 'build-worker/index.js');
+// The first worker sets up the repeating jobs; the others start a few seconds later and find them there.
+for (let i = 1; i <= WORKERS; i++) setTimeout(() => { if (!stopping) run(`worker-${i}`, 'build-worker/index.js'); }, (i - 1) * 5000);
 
 process.on('SIGTERM', () => shutdown(0, 'SIGTERM'));
 process.on('SIGINT', () => shutdown(0, 'SIGINT'));

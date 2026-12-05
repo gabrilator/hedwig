@@ -29,7 +29,7 @@ export const GET: RequestHandler = async ({ locals, url }) => {
   if (existing && existing.space !== st!.space) fail(`${profile!.address} is already connected in another space.`);
   const secrets = seal(tokens!);
   if (existing) {
-    await col.emailAccounts.updateOne({ _id: existing._id }, { $set: { secrets, status: 'active', kind: 'microsoft', microsoft: { tenantId: envOpt('MS_TENANT_ID') ?? 'common', scopes: MS_SCOPES, homeAccountId: profile!.id } }, $unset: { pausedReason: '', 'sync.lastError': '' } });
+    await col.emailAccounts.updateOne({ _id: existing._id }, { $set: { secrets, status: 'active', kind: 'microsoft', microsoft: { tenantId: envOpt('MS_TENANT_ID') ?? 'common', scopes: MS_SCOPES, homeAccountId: profile!.id } }, $unset: { pausedReason: '', 'sync.lastError': '', 'sync.failures': '', 'sync.failingSince': '', 'sync.notifiedAt': '', 'sync.retry': '', 'sync.dueAt': '', 'sync.lastFail': '', 'sync.sendFailing': '' } });
     await enqueue(db, 'sync-account', { accountId: existing._id.toHexString() });
   } else {
     const _id = new ObjectId();

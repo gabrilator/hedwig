@@ -36,7 +36,9 @@ it('counts inbox rounds and emails on time, fills every day and hour, and lists 
   expect(o.reliability.inbox7).toMatchObject({ rounds: 6, pct: 66.7 });
   expect(o.reliability.inboxNow).toMatchObject({ fresh: 1, working: 1, pct: 100 });
   expect(o.reliability.send24).toMatchObject({ sent: 3, onTime: 2, pct: 66.7 });
-  expect(o.volume.perDay).toHaveLength(14);
+  expect(o.volume.perDay).toHaveLength(15);
+  expect(o.volume).toMatchObject({ sent24: 3, days: 15 });
+  expect(o.mailboxCounts).toMatchObject({ total: 2, notWorking: 1 });
   expect(o.volume.perHour).toHaveLength(24);
   expect(o.volume.perHour.reduce((a, h) => a + h.sent, 0)).toBe(3);
   const box = o.mailboxes.find((m) => m.address === 'down@example.com');

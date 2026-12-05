@@ -163,7 +163,11 @@ export class MicrosoftProvider implements MailProvider {
     const items: InboundItem[] = [];
     const full = new Map<string, InboundFull>();
     let deltaLink: string | undefined;
+    let more = false;
+    const started = Date.now();
     for (let page = 0; page < 200; page++) {
+      // A round that has paged for most of its time limit stops here and the next round continues from this page.
+      if (page > 0 && Date.now() - started > MAIL_TIMEOUTS.inboxRound / 2) { deltaLink = url; more = true; break; }
       const res = await this.graph(url, { prefer: 'odata.maxpagesize=50', stage: 'fetch' });
       for (const m of res?.value ?? []) {
         if (m['@removed'] || m.isDraft) continue;
@@ -178,7 +182,7 @@ export class MicrosoftProvider implements MailProvider {
       break;
     }
     const next: SyncState = { ...state, deltaLink: deltaLink ?? state.deltaLink, baselineDone: true };
-    if (opts.baseline) return { items: [], full, state: next };
+    if (opts.baseline) return { items: [], full, state: next, more };
     const wanted = await pick(items);
     for (let i = 0; i < wanted.length; i += GRAPH_BATCH_MAX) {
       const chunk = wanted.slice(i, i + GRAPH_BATCH_MAX);
@@ -192,7 +196,7 @@ export class MicrosoftProvider implements MailProvider {
         else full.set(id, toFull(await this.graph(`/me/messages/${id}?${MESSAGE_SELECT}`, { prefer: 'outlook.body-content-type="text"', stage: 'download' })));
       }
     }
-    return { items, full, state: next };
+    return { items, full, state: next, more };
   }
 
   async findSent(internetMessageId: string) {

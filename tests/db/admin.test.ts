@@ -37,6 +37,18 @@ describe('admin', () => {
     } finally { delete process.env.ADMIN_EMAILS; delete process.env.BOOTSTRAP_USER_EMAIL; delete process.env.BOOTSTRAP_USER_PASSWORD; }
   });
 
+  it('counts an account as having come back only after a later visit, not the sign-up visit', async () => {
+    const stamp = Date.now();
+    const label = `source${stamp}`;
+    const createdAt = new Date(Date.now() - 3 * 3_600_000);
+    await cols(db).users.insertMany([
+      { _id: new ObjectId(), email: `once${stamp}@example.com`, name: 'Once', passwordHash: 'x', createdAt, lastSeenAt: new Date(createdAt.getTime() + 60_000), source: { label } },
+      { _id: new ObjectId(), email: `back${stamp}@example.com`, name: 'Back', passwordHash: 'x', createdAt, lastSeenAt: new Date(createdAt.getTime() + 2 * 3_600_000), source: { label } }
+    ] as any);
+    const o = await adminOverview(db);
+    expect(o.sources.find((s) => s.label === label)).toMatchObject({ n: 2, loggedInAgain: 1 });
+  });
+
   it('counts sign-ups and each account’s mailboxes, campaigns and sends across its spaces', async () => {
     const c = cols(db);
     const stamp = Date.now();
@@ -51,6 +63,8 @@ describe('admin', () => {
     ]);
     const today = new Date().toISOString().slice(0, 10);
     await c.dailyStats.insertOne({ _id: new ObjectId(), day: today, space: orgSpace(org._id), campaignId: new ObjectId(), stepIndex: 0, accountId: new ObjectId(), sent: 7, opens: 0, uniqueOpens: 0, replies: 0, bounces: 0, ooo: 0, unsubscribes: 0 });
+    const sentAt = (hoursAgo: number) => ({ _id: new ObjectId(), space: orgSpace(org._id), status: 'sent', leadId: new ObjectId(), stepIndex: 0, sentAt: new Date(Date.now() - hoursAgo * 3_600_000), tokens: { open: new ObjectId().toHexString(), unsub: new ObjectId().toHexString() } });
+    await c.sends.insertMany([sentAt(1), sentAt(5), sentAt(30)] as any); // two in the last day, one before it
 
     const o = await adminOverview(db);
     expect(o.last24).toBeGreaterThanOrEqual(2);
@@ -59,8 +73,8 @@ describe('admin', () => {
     expect(o.perDay[29].n).toBeGreaterThanOrEqual(2);
     const ra = o.rows.find((r) => r.id === a._id.toHexString())!;
     const rb = o.rows.find((r) => r.id === b._id.toHexString())!;
-    expect(ra).toMatchObject({ mailboxes: 1, campaigns: 2, active: 1, sent30: 7 });
-    expect(rb).toMatchObject({ mailboxes: 0, campaigns: 0, active: 0, sent30: 0 });
+    expect(ra).toMatchObject({ mailboxes: 1, campaigns: 2, active: 1, sent24: 2, sent15: 7 });
+    expect(rb).toMatchObject({ mailboxes: 0, campaigns: 0, active: 0, sent24: 0, sent15: 0 });
     expect(o.rows[0].joined.getTime()).toBeGreaterThanOrEqual(o.rows[o.rows.length - 1].joined.getTime());
   });
 

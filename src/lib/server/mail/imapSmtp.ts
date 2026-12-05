@@ -88,10 +88,14 @@ type Transport = nodemailer.Transporter<any, any>;
 
 /** Which step an SMTP error happened in: nodemailer names the command that was running ('CONN' while connecting). */
 export function smtpStage(e: any): MailStage {
-  if (e?.command === 'CONN' || ['ECONNECTION', 'ETIMEDOUT', 'ESOCKET', 'EDNS', 'ETLS'].includes(e?.code)) return 'connect';
   if (String(e?.command ?? '').startsWith('AUTH') || e?.code === 'EAUTH') return 'login';
+  // nodemailer labels a socket timeout or a dropped connection 'CONN' in every phase, even after the message was handed
+  // over, so only failures that cannot happen once a connection is up count as the connect step: the email surely
+  // never left (sender.ts sends it again at once). Anything else is the send step and goes through reconcileClaims.
+  if (e?.code === 'EDNS' || e?.code === 'ETLS' || BEFORE_CONNECTED_RE.test(String(e?.message ?? ''))) return 'connect';
   return 'send';
 }
+const BEFORE_CONNECTED_RE = /Greeting never received|Connection timeout|Invalid greeting|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|getaddrinfo/i;
 
 /** Ends an IMAP session: a polite LOGOUT, at most 2 s, then the socket is closed whatever happened. */
 async function closeQuietly(client: ImapFlow): Promise<void> {
@@ -117,6 +121,9 @@ async function parseRaw(providerId: string, source: Buffer, internalDate: unknow
     text: p.text ?? (p.html ? String(p.html).replace(/<[^>]+>/g, ' ') : ''), html: p.html ? String(p.html) : undefined, headers
   };
 }
+
+/** The most messages one inbox round reads; the rest come in the next rounds, right after. */
+export const IMAP_ROUND_MAX = 500;
 
 const LOGIN_HINT = ' → the server rejected the login. Use the full address as user and the mailbox password; on Titan also check Settings → Email clients that IMAP access is on.';
 const explain = (e: unknown) => (e instanceof MailStageError ? `${e.message}${e.auth ? LOGIN_HINT : ''}` : replyOf(e));
@@ -267,13 +274,13 @@ export class ImapSmtpProvider implements MailProvider {
       const full = new Map<string, InboundFull>();
       if (opts.baseline || lastUid === undefined) return { items: [], full, state: { ...state, uidValidity, lastUid: uidNext - 1, baselineDone: true } };
       if (uidNext - 1 <= lastUid) return { items: [], full, state: { ...state, uidValidity, baselineDone: true } };
+      // At most IMAP_ROUND_MAX messages a round, so a long backlog is read over several rounds instead of never fitting.
       const from = lastUid;
+      const upTo = Math.min(uidNext - 1, from + IMAP_ROUND_MAX);
       const items: InboundItem[] = [];
-      let maxUid = from;
       await step('fetch', async () => {
-        for await (const m of client.fetch(`${from + 1}:*`, { uid: true, envelope: true, internalDate: true, headers: ['in-reply-to', 'references', 'auto-submitted', 'x-auto-response-suppress', 'x-autoreply', 'precedence'] }, { uid: true })) {
-          if (m.uid <= from) continue;
-          maxUid = Math.max(maxUid, m.uid);
+        for await (const m of client.fetch(`${from + 1}:${upTo}`, { uid: true, envelope: true, internalDate: true, headers: ['in-reply-to', 'references', 'auto-submitted', 'x-auto-response-suppress', 'x-autoreply', 'precedence'] }, { uid: true })) {
+          if (m.uid <= from || m.uid > upTo) continue;
           const h = parseHeaderBlock(m.headers as Buffer | undefined);
           const env = m.envelope;
           items.push({
@@ -295,7 +302,7 @@ export class ImapSmtpProvider implements MailProvider {
           for (const r of raws) full.set(String(r.uid), await parseRaw(String(r.uid), r.source, r.internalDate));
         });
       }
-      return { items, full, state: { ...state, uidValidity, lastUid: maxUid, baselineDone: true } };
+      return { items, full, more: upTo < uidNext - 1, state: { ...state, uidValidity, lastUid: upTo, baselineDone: true } };
     });
   }
 

@@ -412,7 +412,7 @@ export interface JobRunDoc {
   error?: string;
   note?: string;
 }
-export interface HeartbeatDoc { _id: string; at: Date; version: string; pid: number; host: string; startedAt?: Date; lanes?: { inbox: number; send: number }; stopping?: boolean }
+export interface HeartbeatDoc { _id: string; at: Date; version: string; pid: number; host: string; startedAt?: Date; lanes?: { inbox: number; send: number } }
 /**
  * Something wrong that an admin should know about, for /admin/alerts (alerts.ts). One document per occurrence: `open` is set
  * while it lasts and removed when it ends, so at most one open alert exists per `key` (unique partial index).

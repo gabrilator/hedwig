@@ -36,19 +36,24 @@ export async function runInboxLane(db: Db, account: EmailAccountDoc, worker: str
     ...(error ? { stage: error.stage ?? 'unknown', reply: String(error.reply ?? error.message ?? error).slice(0, 300) } : { items: counts!.items, replies: counts!.replies }),
     gapMs: account.sync?.lastOkAt ? at.getTime() - new Date(account.sync.lastOkAt).getTime() : null
   });
+  // New replies are labelled right away without holding the lane (each reply is claimed atomically, agent.ts).
   if (counts?.replies) {
-    try { await classifyPending(db); } catch (e: any) { await logEvent(db, 'error', `Labelling replies after reading ${account.address} failed: ${e?.message ?? e}`, { worker, accountId: account._id }); }
+    void classifyPending(db).catch((e: any) => logEvent(db, 'error', `Labelling replies after reading ${account.address} failed: ${e?.message ?? e}`, { worker, accountId: account._id }));
   }
   return counts;
 }
 
-/** One run of sends from one mailbox in a lane: the lease is renewed every minute; a dead server pauses the mailbox's sending for a minute. */
-export async function runSendLane(db: Db, account: EmailAccountDoc, worker: string): Promise<void> {
+/**
+ * One run of sends from one mailbox in a lane: the lease is renewed every minute; a dead server pauses the mailbox's
+ * sending for a minute; a worker that is stopping finishes the email in hand and starts no new one.
+ */
+export async function runSendLane(db: Db, account: EmailAccountDoc, worker: string, stopping: () => boolean = () => false): Promise<void> {
   const c = cols(db);
   const at = new Date();
   const t0 = Date.now();
   let renewedAt = Date.now();
   const renew = async () => {
+    if (stopping()) return false;
     if (Date.now() - renewedAt < RENEW_EVERY_MS) return true;
     renewedAt = Date.now();
     return (await c.emailAccounts.updateOne({ _id: account._id, 'sendLease.by': worker }, { $set: { 'sendLease.until': new Date(renewedAt + SEND_LEASE_MS) } })).matchedCount === 1;
@@ -104,7 +109,7 @@ export function startLanes(db: Db, worker: string, sizes = lanesFromEnv()): Lane
           if (!a) continue;
           const id = a._id.toHexString();
           sending.add(id);
-          void runSendLane(db, a, worker)
+          void runSendLane(db, a, worker, () => stopping)
             .catch((e) => logEvent(db, 'error', `Send lane for ${a.address} failed: ${e?.message ?? e}`, { worker, accountId: a._id }))
             .finally(() => { sending.delete(id); void fill(); });
         }

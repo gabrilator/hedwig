@@ -30,7 +30,7 @@ function drip(socket: Socket, text: string, everyMs = 500) {
   socket.on('close', () => clearInterval(t));
 }
 
-export async function fakeImap(opts: { messages?: FakeMessage[]; mailbox?: string; hangAt?: ImapStep; dripAt?: ImapStep; rejectLogin?: boolean } = {}): Promise<FakeImap> {
+export async function fakeImap(opts: { messages?: FakeMessage[]; mailbox?: string; hangAt?: ImapStep; dripAt?: ImapStep; rejectLogin?: boolean; loginReply?: string } = {}): Promise<FakeImap> {
   const messages = opts.messages ?? [];
   const to = opts.mailbox ?? 'box@example.com';
   const state = { connections: 0, logins: 0, selects: 0, downloads: 0, appends: 0 };
@@ -70,7 +70,7 @@ export async function fakeImap(opts: { messages?: FakeMessage[]; mailbox?: strin
         else if (cmd === 'LOGIN') {
           state.logins++;
           if (stall(socket, 'login')) continue;
-          socket.write(opts.rejectLogin ? `${tag} NO [AUTHENTICATIONFAILED] Invalid credentials\r\n` : `${tag} OK [CAPABILITY IMAP4rev1] logged in\r\n`);
+          socket.write(opts.loginReply ? `${tag} ${opts.loginReply}\r\n` : opts.rejectLogin ? `${tag} NO [AUTHENTICATIONFAILED] Invalid credentials\r\n` : `${tag} OK [CAPABILITY IMAP4rev1] logged in\r\n`);
         } else if (cmd === 'SELECT' || cmd === 'EXAMINE') {
           state.selects++;
           if (stall(socket, 'select')) continue;
