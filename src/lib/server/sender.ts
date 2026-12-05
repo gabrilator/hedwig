@@ -6,8 +6,9 @@ import { dayStartFor, effectiveDailyLimit, sentToday } from './accounts';
 import { SENDABLE } from './campaigns';
 import { providerFor } from './mail/provider';
 import type { SendSession, SentInfo } from './mail/types';
-import { MailStageError, isMailboxFailure } from './mail/errors';
+import { MailStageError, isMailboxFailure, type MailStage } from './mail/errors';
 import { recordMailboxFailure, recordMailboxWorking } from './mailboxHealth';
+import { claimSend, releaseSend } from './mailboxLeases';
 import { escapeHtml, htmlToText, looksLikeHtml, renderTemplate, textToHtml, wrapEmailHtml } from './render';
 import { recordEvent } from './stats';
 import { pixelUrl, unsubUrl } from './tracking';
@@ -52,7 +53,7 @@ export interface MailboxSendResult {
   sent: number; failed: number; skipped: number;
   /** why the run ended early: the mailbox's server failed, a lock was busy, or another worker took the mailbox */
   stoppedBy?: 'mailbox' | 'busy' | 'lease';
-  mailboxError?: { stage: string; reply: string };
+  mailboxError?: { stage: MailStage | 'unknown'; reply: string };
 }
 
 /**
@@ -133,7 +134,7 @@ export async function sendFromMailbox(db: Db, account: EmailAccountDoc, now: Dat
         counts.failed++;
         if (isMailboxFailure(e)) {
           counts.stoppedBy = 'mailbox';
-          counts.mailboxError = { stage: e?.stage ?? 'send', reply: String(e?.reply ?? message).slice(0, 300) };
+          counts.mailboxError = { stage: e instanceof MailStageError ? e.stage : 'unknown', reply: String(e?.reply ?? message).slice(0, 300) };
           await recordMailboxFailure(db, fresh ?? account, e, 'send', new Date(), opts.worker ?? '');
           break;
         }
@@ -150,7 +151,6 @@ export async function sendFromMailbox(db: Db, account: EmailAccountDoc, now: Dat
  * the time). At most `maxPerTick` emails are tried.
  */
 export async function runSender(db: Db, now: Date, opts: { maxPerTick: number } = { maxPerTick: 60 }): Promise<SenderCounts> {
-  const { claimSend, releaseSend } = await import('./lanes');
   const worker = `inline-${process.pid}`;
   const counts: SenderCounts = { sent: 0, failed: 0, skipped: 0 };
   const seen = new Set<string>();

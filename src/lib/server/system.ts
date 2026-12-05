@@ -1,10 +1,18 @@
 import { ObjectId, type Db } from 'mongodb';
 import { cols } from './db';
 import { workerStatus } from './jobs';
+import { dayKey } from './stats';
 import { LOCK_LEASE_MS } from './operations';
 
 const DAY = 864e5;
 const LATE_MS = 10 * 60_000;
+interface SendFacets {
+  week: { n: number; onTime: number }[];
+  day: { n: number; onTime: number; avgLate: number; maxLate: number }[];
+  perHour: { _id: string; n: number }[];
+  perBox24: { _id: ObjectId; n: number }[];
+  lastSent: { _id: ObjectId; at: Date }[];
+}
 
 /**
  * What the workers and the server are doing, for /admin/system: the workers and their lanes, how often inboxes were
@@ -16,13 +24,12 @@ export async function systemOverview(db: Db, now = new Date()) {
   const c = cols(db);
   const since = new Date(now.getTime() - DAY);
   const week = new Date(now.getTime() - 7 * DAY);
-  const dayKey = (d: Date) => d.toISOString().slice(0, 10);
   const pingStart = Date.now();
   await db.command({ ping: 1 });
   const pingMs = Date.now() - pingStart;
   const rounds = db.collection('mailRounds');
   const onTimeInbox = { $cond: [{ $and: ['$ok', { $or: [{ $eq: [{ $ifNull: ['$gapMs', null] }, null] }, { $lte: ['$gapMs', LATE_MS] }] }] }, 1, 0] };
-  const [worker, runs, wsLocks, campLocks, accounts, stuck, failedToday, slow, inbox24, inbox7, send24, send7, byStage, events, perDay, perHour, perBox24, perBox7, lastSent] = await Promise.all([
+  const [worker, runs, wsLocks, campLocks, accounts, stuck, failedToday, slow, inbox24, inbox7, sendWeek, byStage, events, perDay, perBox7, working, fresh] = await Promise.all([
     workerStatus(db),
     c.jobRuns.aggregate<{ _id: string; runs: number; failed: number; avgMs: number; maxMs: number; last: Date; lastOk: boolean; lastError: string | null; running: number }>([
       { $match: { startedAt: { $gte: since } } },
@@ -44,9 +51,18 @@ export async function systemOverview(db: Db, now = new Date()) {
     // The 99%: inbox rounds that worked and came within 10 min of the mailbox's previous good round.
     rounds.aggregate<{ n: number; ok: number; onTime: number; avgMs: number; maxMs: number }>([{ $match: { side: 'inbox', at: { $gte: since } } }, { $group: { _id: null, n: { $sum: 1 }, ok: { $sum: { $cond: ['$ok', 1, 0] } }, onTime: { $sum: onTimeInbox }, avgMs: { $avg: '$ms' }, maxMs: { $max: '$ms' } } }]).toArray(),
     rounds.aggregate<{ n: number; ok: number; onTime: number }>([{ $match: { side: 'inbox', at: { $gte: week } } }, { $group: { _id: null, n: { $sum: 1 }, ok: { $sum: { $cond: ['$ok', 1, 0] } }, onTime: { $sum: onTimeInbox } } }]).toArray(),
-    // Emails sent within 10 min of their planned time.
-    c.sends.aggregate<{ n: number; onTime: number; avgLate: number; maxLate: number }>([{ $match: { sentAt: { $gte: since }, status: 'sent' } }, { $project: { late: { $max: [0, { $subtract: ['$sentAt', '$dueAt'] }] } } }, { $group: { _id: null, n: { $sum: 1 }, onTime: { $sum: { $cond: [{ $lte: ['$late', LATE_MS] }, 1, 0] } }, avgLate: { $avg: '$late' }, maxLate: { $max: '$late' } } }]).toArray(),
-    c.sends.aggregate<{ n: number; onTime: number }>([{ $match: { sentAt: { $gte: week }, status: 'sent' } }, { $project: { late: { $max: [0, { $subtract: ['$sentAt', '$dueAt'] }] } } }, { $group: { _id: null, n: { $sum: 1 }, onTime: { $sum: { $cond: [{ $lte: ['$late', LATE_MS] }, 1, 0] } } } }]).toArray(),
+    // Emails sent in the last 7 days, read once: how late each left, by hour and by mailbox.
+    c.sends.aggregate<SendFacets>([
+      { $match: { sentAt: { $gte: week }, status: 'sent' } },
+      { $project: { accountId: 1, sentAt: 1, late: { $max: [0, { $subtract: ['$sentAt', '$dueAt'] }] }, day: { $gte: ['$sentAt', since] } } },
+      { $facet: {
+        week: [{ $group: { _id: null, n: { $sum: 1 }, onTime: { $sum: { $cond: [{ $lte: ['$late', LATE_MS] }, 1, 0] } } } }],
+        day: [{ $match: { day: true } }, { $group: { _id: null, n: { $sum: 1 }, onTime: { $sum: { $cond: [{ $lte: ['$late', LATE_MS] }, 1, 0] } }, avgLate: { $avg: '$late' }, maxLate: { $max: '$late' } } }],
+        perHour: [{ $match: { day: true } }, { $group: { _id: { $dateToString: { format: '%Y-%m-%dT%H:00:00Z', date: '$sentAt' } }, n: { $sum: 1 } } }],
+        perBox24: [{ $match: { day: true } }, { $group: { _id: '$accountId', n: { $sum: 1 } } }],
+        lastSent: [{ $group: { _id: '$accountId', at: { $max: '$sentAt' } } }]
+      } }
+    ]).toArray(),
     rounds.aggregate<{ _id: { side: string; stage: string }; n: number; mailboxes: string[]; last: Date; reply: string }>([
       { $match: { at: { $gte: since }, ok: false } }, { $sort: { at: 1 } },
       { $group: { _id: { side: '$side', stage: '$stage' }, n: { $sum: 1 }, mailboxes: { $addToSet: '$address' }, last: { $last: '$at' }, reply: { $last: '$reply' } } },
@@ -54,26 +70,29 @@ export async function systemOverview(db: Db, now = new Date()) {
     ]).toArray(),
     db.collection('workerEvents').find({}, { sort: { at: -1 }, limit: 150 }).toArray(),
     c.dailyStats.aggregate<{ _id: string; sent: number; replies: number; bounces: number }>([{ $match: { day: { $gte: dayKey(new Date(now.getTime() - 13 * DAY)) } } }, { $group: { _id: '$day', sent: { $sum: '$sent' }, replies: { $sum: '$replies' }, bounces: { $sum: '$bounces' } } }, { $sort: { _id: 1 } }]).toArray(),
-    c.sends.aggregate<{ _id: string; n: number }>([{ $match: { sentAt: { $gte: since }, status: 'sent' } }, { $group: { _id: { $dateToString: { format: '%Y-%m-%dT%H:00:00Z', date: '$sentAt' } }, n: { $sum: 1 } } }, { $sort: { _id: 1 } }]).toArray(),
-    c.sends.aggregate<{ _id: ObjectId; n: number }>([{ $match: { sentAt: { $gte: since }, status: 'sent' } }, { $group: { _id: '$accountId', n: { $sum: 1 } } }]).toArray(),
     c.dailyStats.aggregate<{ _id: ObjectId; n: number }>([{ $match: { day: { $gte: dayKey(new Date(now.getTime() - 6 * DAY)) } } }, { $group: { _id: '$accountId', n: { $sum: '$sent' } } }]).toArray(),
-    c.sends.aggregate<{ _id: ObjectId; at: Date }>([{ $match: { sentAt: { $gte: week }, status: 'sent' } }, { $group: { _id: '$accountId', at: { $max: '$sentAt' } } }]).toArray()
+    c.emailAccounts.countDocuments({ status: 'active' }),
+    c.emailAccounts.countDocuments({ status: 'active', 'sync.lastOkAt': { $gte: new Date(now.getTime() - LATE_MS) } })
   ]);
-  const owners = new Map((await c.users.find({ _id: { $in: [...new Set(accounts.map((a) => a.ownerUserId).filter(Boolean))] } }, { projection: { email: 1 } }).toArray()).map((u) => [u._id.toHexString(), u.email]));
-  const who = new Map((await c.users.find({ _id: { $in: [...new Set(slow.map((s: any) => s.userId))] } }, { projection: { email: 1 } }).toArray()).map((u) => [u._id.toHexString(), u.email]));
+  const [ownerRows, slowRows] = await Promise.all([
+    c.users.find({ _id: { $in: [...new Set(accounts.map((a) => a.ownerUserId).filter(Boolean))] } }, { projection: { email: 1 } }).toArray(),
+    c.users.find({ _id: { $in: [...new Set(slow.map((s: any) => s.userId))] } }, { projection: { email: 1 } }).toArray()
+  ]);
+  const owners = new Map(ownerRows.map((u) => [u._id.toHexString(), u.email]));
+  const who = new Map(slowRows.map((u) => [u._id.toHexString(), u.email]));
+  const sends = sendWeek[0] ?? { week: [], day: [], perHour: [], perBox24: [], lastSent: [] };
+  const perHour = sends.perHour, perBox24 = sends.perBox24, lastSent = sends.lastSent;
   const age = (d: Date | undefined | null) => (d ? now.getTime() - new Date(d).getTime() : null);
   const pct = (a: number, n: number) => (n ? Math.round((a / n) * 1000) / 10 : null);
   const byId = <T extends { _id: any }>(rows: T[]) => new Map(rows.map((r) => [String(r._id), r]));
   const sent24 = byId(perBox24), sent7 = byId(perBox7), last = byId(lastSent);
-  const working = accounts.filter((a) => a.status === 'active');
-  const fresh = working.filter((a) => a.sync?.lastOkAt && now.getTime() - new Date(a.sync.lastOkAt).getTime() <= LATE_MS).length;
-  const i24 = inbox24[0], i7 = inbox7[0], s24 = send24[0], s7 = send7[0];
+  const i24 = inbox24[0], i7 = inbox7[0], s24 = sends.day[0], s7 = sends.week[0];
   return {
     database: { pingMs },
     worker: { alive: !worker.stale, heartbeatSec: worker.ageSec, version: worker.heartbeat?.version ?? null, host: worker.heartbeat?.host ?? null },
     workers: worker.workers,
     reliability: {
-      inboxNow: { fresh, working: working.length, pct: pct(fresh, working.length) },
+      inboxNow: { fresh, working, pct: pct(fresh, working) },
       inbox24: { rounds: i24?.n ?? 0, ok: i24?.ok ?? 0, onTime: i24?.onTime ?? 0, pct: pct(i24?.onTime ?? 0, i24?.n ?? 0), avgMs: Math.round(i24?.avgMs ?? 0), maxMs: i24?.maxMs ?? 0 },
       inbox7: { rounds: i7?.n ?? 0, pct: pct(i7?.onTime ?? 0, i7?.n ?? 0) },
       send24: { sent: s24?.n ?? 0, onTime: s24?.onTime ?? 0, pct: pct(s24?.onTime ?? 0, s24?.n ?? 0), avgLateMs: Math.round(s24?.avgLate ?? 0), maxLateMs: s24?.maxLate ?? 0 },

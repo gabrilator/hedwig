@@ -7,6 +7,7 @@ import type { InboundFull, InboundItem } from './mail/types';
 import { escapeHtml, htmlToText, wrapEmailHtml } from './render';
 import { recordEvent } from './stats';
 import { describeFailure, pauseCampaignsWithoutMailbox, recordMailboxFailure, recordMailboxWorking, type Side } from './mailboxHealth';
+import { claimInbox, releaseInbox } from './mailboxLeases';
 import type { CampaignDoc, EmailAccountDoc, LeadDoc, MessageDoc } from './types';
 
 const BOUNCE_FROM = /^(postmaster|mailer-daemon|mail-daemon|no-?reply@.*(microsoftexchange|outlook)|microsoftexchange)/i;
@@ -129,7 +130,7 @@ export async function applyBounce(db: Db, account: EmailAccountDoc, lead: LeadDo
 export interface SyncCounts { items: number; replies: number; bounces: number; ooo: number; ignored: number; [k: string]: number }
 
 /** How often a working mailbox's inbox is read; a few seconds either way so rounds do not bunch up. */
-export const INBOX_EVERY_MS = 5 * 60_000;
+const INBOX_EVERY_MS = 5 * 60_000;
 export const nextInboxRound = (now: Date, rnd = Math.random) => new Date(now.getTime() + INBOX_EVERY_MS + Math.round((rnd() - 0.5) * 60_000));
 
 /**
@@ -150,9 +151,11 @@ export async function syncAccount(db: Db, account: EmailAccountDoc, opts: { leas
   try {
     const baseline = !account.sync?.baselineDone;
     round = await provider.readInbox(account.sync ?? {}, { baseline }, async (items) => {
+      const ids = items.map((i) => i.internetMessageId).filter(Boolean) as string[];
+      const stored = new Set(ids.length ? (await c.messages.find({ accountId: account._id, direction: 'in', internetMessageId: { $in: ids } }, { projection: { internetMessageId: 1 } }).toArray()).map((m) => m.internetMessageId) : []);
       const wanted: string[] = [];
       for (const item of items) {
-        if (item.internetMessageId && await c.messages.findOne({ accountId: account._id, direction: 'in', internetMessageId: item.internetMessageId }, { projection: { _id: 1 } })) continue;
+        if (item.internetMessageId && stored.has(item.internetMessageId)) continue;
         const bounce = looksLikeBounce(item);
         const match = bounce ? null : await matchItem(db, account, item);
         if (!bounce && !match) continue;
@@ -162,7 +165,7 @@ export async function syncAccount(db: Db, account: EmailAccountDoc, opts: { leas
       return wanted;
     });
   } catch (e) {
-    await recordSyncFailure(db, account, e, opts.now ?? new Date(), 'inbox', worker);
+    await recordMailboxFailure(db, account, e, 'inbox', opts.now ?? new Date(), worker);
     throw e;
   }
   counts.items = round.items.length;
@@ -201,7 +204,7 @@ export async function syncAccount(db: Db, account: EmailAccountDoc, opts: { leas
   }
   if (account.sync?.sendFailing) {
     try { await provider.checkSend(); }
-    catch (e) { await recordSyncFailure(db, account, e, now, 'send', worker); throw e; }
+    catch (e) { await recordMailboxFailure(db, account, e, 'send', now, worker); throw e; }
   }
   await recordMailboxWorking(db, account, now, worker);
   return counts;
@@ -220,7 +223,6 @@ export async function recordSyncFailure(db: Db, account: EmailAccountDoc, e: unk
  * every worker, all the time). Returns the totals.
  */
 export async function syncAll(db: Db, opts: { worker?: string; concurrency?: number } = {}): Promise<SyncCounts & { accounts: number; errors: number }> {
-  const { claimInbox, releaseInbox } = await import('./lanes');
   const worker = opts.worker ?? `inline-${process.pid}`;
   const total: SyncCounts & { accounts: number; errors: number } = { items: 0, replies: 0, bounces: 0, ooo: 0, ignored: 0, accounts: 0, errors: 0 };
   const seen = new Set<string>(); // each mailbox once per call, even when its round could not record a next time

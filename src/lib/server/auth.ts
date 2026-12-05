@@ -9,6 +9,7 @@ import type { UserSource } from './source';
 export const SESSION_COOKIE = 'hedwig_session';
 export const SPACE_COOKIE = 'hedwig_space';
 const SESSION_DAYS = 30;
+const LAST_SEEN_EVERY_MS = 5 * 60_000;
 
 export const normalizeEmail = (e: string) => e.trim().toLowerCase();
 export const passwordOk = (p: string) => typeof p === 'string' && p.length >= 6;
@@ -51,12 +52,14 @@ export async function userForToken(db: Db, token: string | undefined): Promise<U
   if (!s) return null;
   const user = await c.users.findOne({ _id: s.userId });
   if (!user) return null;
-  // Activity for the admin People page; the filter makes a request within 5 minutes of the last one write nothing.
+  // Activity for the admin People page, written at most every LAST_SEEN_EVERY_MS: most requests skip the write.
   const now = new Date();
-  await c.users.updateOne(
-    { _id: user._id, $or: [{ lastSeenAt: { $exists: false } }, { lastSeenAt: { $lt: new Date(now.getTime() - 5 * 60e3) } }] },
-    { $set: { lastSeenAt: now } }
-  ).catch((e) => console.error('could not record last seen for user', user._id.toHexString(), e));
+  if (!user.lastSeenAt || now.getTime() - new Date(user.lastSeenAt).getTime() >= LAST_SEEN_EVERY_MS) {
+    await c.users.updateOne(
+      { _id: user._id, $or: [{ lastSeenAt: { $exists: false } }, { lastSeenAt: { $lt: new Date(now.getTime() - LAST_SEEN_EVERY_MS) } }] },
+      { $set: { lastSeenAt: now } }
+    ).catch((e) => console.error('could not record last seen for user', user._id.toHexString(), e));
+  }
   return user;
 }
 export async function destroySession(db: Db, token: string | undefined): Promise<void> {

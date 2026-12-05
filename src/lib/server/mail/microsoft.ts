@@ -46,6 +46,8 @@ export async function msProfile(accessToken: string): Promise<{ address: string;
 const odata = (s: string) => s.replace(/'/g, "''");
 const parseRefs = (v?: string) => (v ? v.match(/<[^>]+>/g) ?? [] : []);
 
+/** Graph accepts at most 20 requests in one $batch: 20 replies cost one round trip, not 20. */
+const GRAPH_BATCH_MAX = 20;
 const MESSAGE_SELECT = '$select=id,subject,from,toRecipients,receivedDateTime,conversationId,internetMessageId,body,bodyPreview,internetMessageHeaders';
 
 /** A Graph message, as the inbox needs it. */
@@ -178,9 +180,8 @@ export class MicrosoftProvider implements MailProvider {
     const next: SyncState = { ...state, deltaLink: deltaLink ?? state.deltaLink, baselineDone: true };
     if (opts.baseline) return { items: [], full, state: next };
     const wanted = await pick(items);
-    // Up to 20 messages per request ($batch): 20 replies are one round trip, not 20.
-    for (let i = 0; i < wanted.length; i += 20) {
-      const chunk = wanted.slice(i, i + 20);
+    for (let i = 0; i < wanted.length; i += GRAPH_BATCH_MAX) {
+      const chunk = wanted.slice(i, i + GRAPH_BATCH_MAX);
       const res = await this.graph('/$batch', {
         method: 'POST', stage: 'download',
         body: JSON.stringify({ requests: chunk.map((id, n) => ({ id: String(n), method: 'GET', url: `/me/messages/${id}?${MESSAGE_SELECT}`, headers: { Prefer: 'outlook.body-content-type="text"' } })) })

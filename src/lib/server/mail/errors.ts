@@ -54,7 +54,12 @@ export function replyOf(e: unknown): string {
   return parts.join(' ').slice(0, 400);
 }
 
-const AUTH_RE = /invalid_grant|AADSTS|\b401\b|AUTHENTICATIONFAILED|Invalid credentials|Login failed|authentication failed|EAUTH|Username and Password not accepted|535[ -]/i;
+const AUTH_RE = /invalid_grant|AADSTS|\b401\b|Authentication|Invalid credentials|Login failed|EAUTH|Username and Password not accepted|535[ -]/i;
+/** A server that stopped answering, or a time limit that passed. */
+export const TIMEOUT_RE = /ETIMEOUT|ETIMEDOUT|Socket timeout|timed? ?out|in required time|greeting|no answer within/i;
+/** A connection that could not be made or was cut. */
+export const NETWORK_RE = /ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ECONNRESET|ECONNECTION|ESOCKET|EDNS|getaddrinfo/i;
+const NETWORK_CODES = ['ECONNECTION', 'ETIMEDOUT', 'ESOCKET', 'EDNS', 'EAUTH', 'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ECONNRESET'];
 export const looksLikeAuth = (e: unknown, reply = replyOf(e)) => (e as any)?.authenticationFailed === true || (e as any)?.code === 'EAUTH' || AUTH_RE.test(reply);
 
 /** Wraps a library error with the step it happened in. A MailStageError passes through unchanged. */
@@ -84,8 +89,7 @@ export async function withDeadline<T>(limitMs: number, stageNow: () => MailStage
 
 /** A failure that is the mailbox's (it cannot connect or log in), rather than one message's (a rejected recipient). */
 export function isMailboxFailure(e: unknown): boolean {
-  if (e instanceof MailStageError) return e.stage !== 'send' || /no answer within|ETIMEDOUT|ECONNECTION|ESOCKET|EDNS|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ECONNRESET|timed? ?out|Graph .* → (401|403|5\d\d)/i.test(e.reply) || e.auth;
-  const x = e as any;
-  if (['ECONNECTION', 'ETIMEDOUT', 'ESOCKET', 'EDNS', 'EAUTH', 'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ECONNRESET'].includes(x?.code)) return true;
+  if (e instanceof MailStageError) return e.stage !== 'send' || e.auth || TIMEOUT_RE.test(e.reply) || NETWORK_RE.test(e.reply) || /Graph .* → (401|403|5\d\d)/.test(e.reply);
+  if (NETWORK_CODES.includes((e as any)?.code)) return true;
   return looksLikeAuth(e);
 }

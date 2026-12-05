@@ -1,7 +1,7 @@
 import type { Db, ObjectId } from 'mongodb';
 import { cols } from './db';
 import { closeAlert, mailboxBack, alertMailboxDown, openAlert } from './alerts';
-import { MailStageError } from './mail/errors';
+import { MailStageError, NETWORK_RE, TIMEOUT_RE, looksLikeAuth, type MailStage } from './mail/errors';
 import { OperationError, withCampaignEdit } from './operations';
 import type { CampaignDoc, EmailAccountDoc } from './types';
 
@@ -27,8 +27,8 @@ const inWords = (ms: number) => (ms < 90 * 60_000 ? `${Math.max(1, Math.round(ms
 /** What a failed round means, in words for the person who owns the mailbox. */
 export function describeFailure(raw: string, host: string, stage?: string): string {
   const at = stage ? ` at the ${stage} step` : '';
-  if (/ETIMEOUT|Socket timeout|timed? ?out|ETIMEDOUT|in required time|greeting|no answer within/i.test(raw)) return `${host} stopped answering${at} (${raw}). A changed password or a locked mailbox at the provider often looks like this.`;
-  if (/ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ECONNRESET|getaddrinfo/i.test(raw)) return `Hedwig could not connect to ${host}${at} (${raw}). Check the server name and that the mailbox still exists.`;
+  if (TIMEOUT_RE.test(raw)) return `${host} stopped answering${at} (${raw}). A changed password or a locked mailbox at the provider often looks like this.`;
+  if (NETWORK_RE.test(raw)) return `Hedwig could not connect to ${host}${at} (${raw}). Check the server name and that the mailbox still exists.`;
   return stage ? `${raw} (${stage} step)` : raw;
 }
 
@@ -45,7 +45,7 @@ export async function logEvent(db: Db, level: 'info' | 'warn' | 'error', text: s
 /** One mailbox round (an inbox read or a run of sends), for the System tab. Kept 8 days. */
 export interface RoundDoc {
   accountId: ObjectId; space: string; address: string; side: Side; at: Date; ms: number; ok: boolean; worker: string;
-  stage?: string; reply?: string; items?: number; replies?: number; sent?: number; failed?: number;
+  stage?: MailStage | 'unknown'; reply?: string; items?: number; replies?: number; sent?: number; failed?: number;
   /** inbox: time since the mailbox's previous good round, when there was one */
   gapMs?: number | null;
 }
@@ -63,8 +63,8 @@ export async function recordMailboxFailure(db: Db, account: EmailAccountDoc, e: 
   const err = e instanceof MailStageError ? e : null;
   const raw = (err?.reply ?? String((e as any)?.message ?? e)).slice(0, 400);
   const stage = err?.stage ?? (side === 'send' ? 'send' : undefined);
-  const host = side === 'send' ? (account.smtp?.host ?? (account.kind === 'microsoft' ? 'Microsoft' : 'the mail server')) : (account.imap?.host ?? (account.kind === 'microsoft' ? 'Microsoft' : 'the mail server'));
-  const authProblem = err?.auth || /invalid_grant|AADSTS|\b401\b|Authentication|AUTHENTICATIONFAILED|Invalid credentials|Login failed|EAUTH/i.test(raw);
+  const host = (side === 'send' ? account.smtp?.host : account.imap?.host) ?? (account.kind === 'microsoft' ? 'Microsoft' : 'the mail server');
+  const authProblem = err?.auth || looksLikeAuth(e, raw);
   const message = authProblem ? (stage ? `${raw} (${stage} step)` : raw) : describeFailure(raw, host, stage);
   try {
     const counted = await c.emailAccounts.findOneAndUpdate({ _id: account._id }, {
@@ -107,6 +107,8 @@ export async function recordMailboxFailure(db: Db, account: EmailAccountDoc, e: 
 export async function recordMailboxWorking(db: Db, account: EmailAccountDoc, now = new Date(), worker = ''): Promise<void> {
   const c = cols(db);
   const wasDown = account.status === 'error' || !!account.sync?.failingSince;
+  const s = account.sync ?? {};
+  if (!wasDown && !s.failures && !s.lastError && !s.retry && !s.sendFailing && !s.notifiedAt) return; // a healthy mailbox: nothing to clear
   await c.emailAccounts.updateOne({ _id: account._id }, {
     $unset: { 'sync.lastError': '', 'sync.failures': '', 'sync.failingSince': '', 'sync.notifiedAt': '', 'sync.retry': '', 'sync.sendFailing': '' }
   });

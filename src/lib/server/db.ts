@@ -142,7 +142,13 @@ export function ensureIndexes(d: Db): Promise<void> {
       c.emailAccounts.createIndex({ status: 1, 'sync.dueAt': 1 }), // lanes: the inbox round most overdue
       c.sends.createIndex({ sentAt: 1 }, { partialFilterExpression: { sentAt: { $exists: true } } }), // System tab: sends by hour, how late
       d.collection('mailRounds').createIndex({ at: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 8 }), // each mailbox round, /admin/system
-      d.collection('mailRounds').createIndex({ side: 1, at: -1 }),
+      d.collection('mailRounds').createIndex({ at: -1 }, { partialFilterExpression: { ok: false } }), // System tab: failures by step
+      c.campaigns.createIndex({ space: 1 }, { partialFilterExpression: { pausedBy: 'hedwig' } }), // the banner on every page
+      c.leads.createIndex({ accountId: 1, 'thread.conversationId': 1 }, { partialFilterExpression: { 'thread.conversationId': { $exists: true } } }), // matching a reply
+      c.leads.createIndex({ accountId: 1, 'thread.internetMessageId': 1 }, { partialFilterExpression: { 'thread.internetMessageId': { $exists: true } } }),
+      c.leads.createIndex({ accountId: 1, 'thread.firstInternetMessageId': 1 }, { partialFilterExpression: { 'thread.firstInternetMessageId': { $exists: true } } }),
+      c.leads.createIndex({ accountId: 1, email: 1 }),
+      c.messages.createIndex({ accountId: 1, direction: 1, internetMessageId: 1 }), // a reply already stored is not stored twice
       d.collection('workerEvents').createIndex({ at: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 14 }), // the System tab's event log
       c.announcementSends.createIndex({ announcementId: 1, status: 1 }),
       c.posts.createIndex({ status: 1, publishedAt: -1 }),

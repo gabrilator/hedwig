@@ -37,15 +37,6 @@ export function presetForMx(mx: string[]): { preset: string; provider: string } 
   return { preset: 'custom', provider: h ? 'own server / other' : 'unknown (no MX record)' };
 }
 
-const msg = (e: unknown): string => {
-  const x = e as any;
-  const parts = [String(x?.message ?? e)];
-  if (x?.responseText) parts.push(String(x.responseText));
-  if (x?.serverResponseCode) parts.push(`[${x.serverResponseCode}]`);
-  if (x?.code && !x?.responseText) parts.push(`(${x.code})`);
-  if (x?.authenticationFailed) parts.push('→ the server rejected the login. Use the full address as user and the mailbox password; on Titan also check Settings → Email clients that IMAP access is on.');
-  return parts.join(' ').slice(0, 400);
-};
 const parseRefs = (v?: string) => (v ? v.match(/<[^>]+>/g) ?? [] : []);
 const toDate = (v: unknown): Date => (v instanceof Date ? v : v ? new Date(v as string) : new Date());
 
@@ -128,7 +119,7 @@ async function parseRaw(providerId: string, source: Buffer, internalDate: unknow
 }
 
 const LOGIN_HINT = ' → the server rejected the login. Use the full address as user and the mailbox password; on Titan also check Settings → Email clients that IMAP access is on.';
-const explain = (e: unknown) => (e instanceof MailStageError ? `${e.message}${e.auth ? LOGIN_HINT : ''}` : msg(e));
+const explain = (e: unknown) => (e instanceof MailStageError ? `${e.message}${e.auth ? LOGIN_HINT : ''}` : replyOf(e));
 
 export class ImapSmtpProvider implements MailProvider {
   kind = 'imapSmtp' as const;

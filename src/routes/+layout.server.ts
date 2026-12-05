@@ -7,16 +7,13 @@ export const load: LayoutServerLoad = async ({ locals }) => {
   const umamiId = umamiWebsiteId();
   const db = await getDb();
   // Mailboxes in this workspace marked not working: their inbox could not be read (inbox.ts, recordSyncFailure).
-  const broken = locals.space
-    ? await cols(db).emailAccounts.find(
-        { space: locals.space.key, status: 'error' },
-        { projection: { address: 1 }, limit: 5 }
-      ).toArray()
-    : [];
-  // Campaigns Hedwig paused because none of their mailboxes worked (mailboxHealth.ts), and whether one works again.
-  const pausedByHedwig = locals.space
-    ? await cols(db).campaigns.find({ space: locals.space.key, status: 'paused', pausedBy: 'hedwig' }, { projection: { name: 1, accountIds: 1 }, limit: 5 }).toArray()
-    : [];
+  // ...and the campaigns Hedwig paused because none of their mailboxes worked (mailboxHealth.ts).
+  const [broken, pausedByHedwig] = locals.space
+    ? await Promise.all([
+        cols(db).emailAccounts.find({ space: locals.space.key, status: 'error' }, { projection: { address: 1 }, limit: 5 }).toArray(),
+        cols(db).campaigns.find({ space: locals.space.key, status: 'paused', pausedBy: 'hedwig' }, { projection: { name: 1, accountIds: 1 }, limit: 5 }).toArray()
+      ])
+    : [[], []];
   const back = pausedByHedwig.length
     ? new Set((await cols(db).emailAccounts.find({ _id: { $in: pausedByHedwig.flatMap((p) => p.accountIds) }, status: 'active' }, { projection: { _id: 1 } }).toArray()).map((a) => a._id.toHexString()))
     : new Set<string>();
