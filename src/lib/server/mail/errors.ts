@@ -46,9 +46,9 @@ export class MailStageError extends Error {
 /** The useful part of a library error: its message, the server's response text and code. */
 export function replyOf(e: unknown): string {
   const x = e as any;
-  const parts = [String(x?.message ?? e)];
-  if (x?.responseText && !parts[0].includes(String(x.responseText))) parts.push(String(x.responseText));
-  if (x?.response && typeof x.response === 'string' && !parts.join(' ').includes(x.response)) parts.push(x.response);
+  // The server's own words when it gave any ("Invalid credentials [AUTHENTICATIONFAILED]"), else the library's message.
+  const parts = x?.responseText ? [String(x.responseText)] : [String(x?.message ?? e)];
+  if (!x?.responseText && typeof x?.response === 'string' && x.response && !parts[0].includes(x.response)) parts.push(x.response);
   if (x?.serverResponseCode) parts.push(`[${x.serverResponseCode}]`);
   if (x?.code && !x?.responseText) parts.push(`(${x.code})`);
   return parts.join(' ').slice(0, 400);

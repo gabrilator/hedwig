@@ -157,7 +157,10 @@ async function main() {
   const beatTimer = setInterval(beat, 15_000);
   await logEvent(db, 'info', `Worker ${WORKER} started (v${VERSION}).`, { worker: WORKER });
 
+  let stopping = false;
   const shutdown = async (sig: string) => {
+    if (stopping) return; // npm and the process group can both pass the signal on
+    stopping = true;
     console.log(`[hedwig-worker] ${WORKER} ${sig}: draining…`);
     clearInterval(beatTimer);
     // Docker kills the container 10 s after asking it to stop; finish well inside that, so no change is cut off mid-lock.

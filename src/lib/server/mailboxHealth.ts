@@ -94,7 +94,7 @@ export async function recordMailboxFailure(db: Db, account: EmailAccountDoc, e: 
     await c.emailAccounts.updateOne({ _id: account._id, status: { $in: ['active', 'error'] } }, { $set: { status: 'error', pausedReason: reason } });
     await c.emailAccounts.updateOne({ _id: account._id, 'sync.failingSince': { $exists: false } }, { $set: { 'sync.failingSince': now } });
     await alertMailboxDown(db, { ...account, status: 'error' }, message, authProblem, now);
-    await logEvent(db, 'error', `${account.address} marked not working after ${failures} failed round${failures > 1 ? 's' : ''} in a row. ${message}`, { worker, accountId: account._id, space: account.space });
+    await logEvent(db, 'error', `${account.address} marked not working: ${authProblem ? 'the login was refused' : `${failures} failed rounds in a row`}. ${message}`, { worker, accountId: account._id, space: account.space });
     await pauseCampaignsWithoutMailbox(db, { accountId: account._id }, now, worker);
     return 'down';
   } catch (x: any) {

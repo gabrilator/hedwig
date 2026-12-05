@@ -173,7 +173,7 @@ export class ImapSmtpProvider implements MailProvider {
       try { return await p(); } catch (e) { throw stageError(e, s, started); }
     };
     const work = (async () => {
-      try { await client.connect(); } catch (e) { throw stageError(e, connectStage(client), started); }
+      try { await client.connect(); } catch (e) { const err = stageError(e, connectStage(client), started); try { client.close(); } catch { /* closed */ } throw err; }
       try { return await fn(client, step); } finally { await closeQuietly(client); }
     })();
     return withDeadline(limitMs, () => (stage === 'connect' ? connectStage(client) : stage), started, () => client.close(), work);
