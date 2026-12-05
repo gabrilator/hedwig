@@ -1,12 +1,11 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
-  import { invalidateAll } from '$app/navigation';
   import { toast } from '$lib/ui/motion.svelte';
   let { data, form } = $props();
   let renaming = $state<string | null>(null);
   let deleting = $state<string | null>(null);
   let typed = $state('');
-  $effect(() => { if (form?.note) { toast(form.note); renaming = null; deleting = null; typed = ''; invalidateAll(); } if (form?.warn) { toast(form.warn, 'err', 10000); invalidateAll(); } if (form?.error) toast(form.error, 'err', 6000); });
+  $effect(() => { if (form?.note) { toast(form.note); renaming = null; deleting = null; typed = ''; } if (form?.warn) { toast(form.warn, 'err', 10000); } if (form?.error) toast(form.error, 'err', 6000); });
 </script>
 <svelte:head><title>Team · Hedwig</title></svelte:head>
 <div class="top">

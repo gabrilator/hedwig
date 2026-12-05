@@ -1,6 +1,6 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
-  import { invalidateAll, replaceState } from '$app/navigation';
+  import { replaceState } from '$app/navigation';
   import { ago, fmtDT, pct } from '$lib/ui/format';
   import { fly, toast } from '$lib/ui/motion.svelte';
   import Owl from '$lib/ui/Owl.svelte';
@@ -10,7 +10,7 @@
   let editing = $state<string | null>(null);
   let busy = $state('');
   const run = (key: string) => () => { busy = key; return async ({ update }: any) => { busy = ''; await update({ reset: false }); }; };
-  $effect(() => { if (form?.note) { toast(form.note); invalidateAll(); } if (form?.error) toast(form.error, 'err', 6000); });
+  $effect(() => { if (form?.note) { toast(form.note); } if (form?.error) toast(form.error, 'err', 6000); });
   $effect(() => { if (data.connected) { fly(`${data.connected} connected · reading replies from now on`); replaceState('/mailboxes', {}); } });
 </script>
 <svelte:head><title>Mailboxes · Hedwig</title></svelte:head>

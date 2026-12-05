@@ -1,6 +1,5 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
-  import { invalidateAll } from '$app/navigation';
   import { toast } from '$lib/ui/motion.svelte';
   import Toggle from '$lib/ui/Toggle.svelte';
   import ConfirmDelete from '$lib/ui/ConfirmDelete.svelte';
@@ -14,7 +13,7 @@
     if (ok) formEl.submit();
   }
   const cp = $derived(data.campaign);
-  $effect(() => { if (form?.saved) { toast('Options saved'); invalidateAll(); } });
+  $effect(() => { if (form?.saved) { toast('Options saved'); } });
 </script>
 <ConfirmDelete bind:this={confirmer} />
 {#if form?.error}<div class="flash err" role="alert">{form.error}</div>{/if}

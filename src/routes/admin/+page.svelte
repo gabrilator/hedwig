@@ -50,14 +50,14 @@
 
 <div class="wrap cards">
   <table>
-    <thead><tr><th>Account</th><th>Came from</th><th>Joined</th><th>Last login</th><th class="rt">Mailboxes</th><th class="rt">Campaigns</th><th class="rt">Active</th><th class="rt">Sent, 30 days</th></tr></thead>
+    <thead><tr><th>Account</th><th>Came from</th><th>Joined</th><th>Last seen</th><th class="rt">Mailboxes</th><th class="rt">Campaigns</th><th class="rt">Active</th><th class="rt">Sent, 30 days</th></tr></thead>
     <tbody>
       {#each data.rows as r}
         <tr>
           <td class="full nolbl"><span class="nm">{r.email}</span><span class="sm">{r.name}</span></td>
           <td data-l="Came from" title={srcTitle(r.source)}>{#if r.source}{r.source.label}{#if r.source.utmCampaign} <span class="mute">· {r.source.utmCampaign}</span>{/if}<span class="sm">{r.source.landing}</span>{:else}<span class="mute">not recorded</span>{/if}</td>
           <td data-l="Joined" style="white-space:nowrap">{fmtDT(r.joined)}</td>
-          <td data-l="Last login" class="mute" style="white-space:nowrap">{r.lastLogin ? ago(r.lastLogin) : 'never'}</td>
+          <td data-l="Last seen" class="mute" style="white-space:nowrap">{r.lastSeen ? ago(r.lastSeen) : 'never'}</td>
           <td class="rt num" data-l="Mailboxes">{r.mailboxes}</td>
           <td class="rt num" data-l="Campaigns">{r.campaigns}</td>
           <td class="rt num" data-l="Active">{#if r.active}<span class="g">{r.active}</span>{:else}0{/if}</td>

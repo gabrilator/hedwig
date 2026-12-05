@@ -1,11 +1,10 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
-  import { invalidateAll } from '$app/navigation';
   import { toast } from '$lib/ui/motion.svelte';
   import { ago, labelAi, labelStatus } from '$lib/ui/format';
   let { data, form } = $props();
   const cp = $derived(data.campaign);
-  $effect(() => { if (form?.saved) { toast('Agent settings saved'); invalidateAll(); } });
+  $effect(() => { if (form?.saved) { toast('Agent settings saved'); } });
 </script>
 <div class="grid2">
   <form class="panel" method="POST" action="?/save" use:enhance>

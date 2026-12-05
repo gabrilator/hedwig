@@ -1,6 +1,5 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
-  import { invalidateAll } from '$app/navigation';
   import { fmtTime } from '$lib/ui/format';
   import TimezoneSelect from '$lib/ui/TimezoneSelect.svelte';
   import { toast } from '$lib/ui/motion.svelte';
@@ -14,7 +13,7 @@
   const gapMin = $derived.by(() => { const [fh, fm] = s.from.split(':').map(Number); const [th, tm] = s.to.split(':').map(Number); const mins = th * 60 + tm - (fh * 60 + fm); return mins > 0 ? Math.round((mins / Math.max(1, data.campaign.dailyLimit)) * 10) / 10 : 0; });
   const sentCount = $derived(data.plan.filter((p: any) => p.status === 'sent').length);
   const plannedCount = $derived(data.plan.filter((p: any) => p.status === 'planned' || p.status === 'claimed').length);
-  $effect(() => { if (form?.saved) { toast('Schedule saved'); invalidateAll(); } });
+  $effect(() => { if (form?.saved) { toast('Schedule saved'); } });
   // strip geometry
   const toMin = (iso: string) => { const d = new Date(iso); const parts = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: tz }).formatToParts(d); const h = Number(parts.find((p) => p.type === 'hour')?.value ?? 0), m = Number(parts.find((p) => p.type === 'minute')?.value ?? 0); return h * 60 + m; };
   const winFrom = $derived(Number(s.from.slice(0, 2)) * 60 + Number(s.from.slice(3)));

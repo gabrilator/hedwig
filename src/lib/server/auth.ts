@@ -33,7 +33,8 @@ export async function login(db: Db, input: { email: string; password: string }):
   const user = await c.users.findOne({ email: normalizeEmail(input.email) });
   if (!user) return null;
   if (!(await verifyPassword(input.password, user.passwordHash))) return null;
-  await c.users.updateOne({ _id: user._id }, { $set: { lastLoginAt: new Date() } });
+  const now = new Date();
+  await c.users.updateOne({ _id: user._id }, { $set: { lastLoginAt: now, lastSeenAt: now } });
   return user;
 }
 
@@ -48,7 +49,15 @@ export async function userForToken(db: Db, token: string | undefined): Promise<U
   const c = cols(db);
   const s = await c.sessions.findOne({ tokenHash: sha256(token), expiresAt: { $gt: new Date() } });
   if (!s) return null;
-  return c.users.findOne({ _id: s.userId });
+  const user = await c.users.findOne({ _id: s.userId });
+  if (!user) return null;
+  // Activity for the admin People page; the filter makes a request within 5 minutes of the last one write nothing.
+  const now = new Date();
+  await c.users.updateOne(
+    { _id: user._id, $or: [{ lastSeenAt: { $exists: false } }, { lastSeenAt: { $lt: new Date(now.getTime() - 5 * 60e3) } }] },
+    { $set: { lastSeenAt: now } }
+  ).catch((e) => console.error('could not record last seen for user', user._id.toHexString(), e));
+  return user;
 }
 export async function destroySession(db: Db, token: string | undefined): Promise<void> {
   if (!token) return;

@@ -1,9 +1,8 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
-  import { invalidateAll } from '$app/navigation';
   import { toast } from '$lib/ui/motion.svelte';
   let { data, form } = $props();
-  $effect(() => { if (form?.saved) { toast('Saved'); invalidateAll(); } if (form?.error) toast(form.error, 'err', 6000); });
+  $effect(() => { if (form?.saved) { toast('Saved'); } if (form?.error) toast(form.error, 'err', 6000); });
 </script>
 <svelte:head><title>Agents · Hedwig</title></svelte:head>
 <div class="top">

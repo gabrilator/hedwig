@@ -1,11 +1,10 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
-  import { invalidateAll } from '$app/navigation';
   import { toast } from '$lib/ui/motion.svelte';
   import { ago } from '$lib/ui/format';
   import Info from '$lib/ui/Info.svelte';
   let { data, form } = $props();
-  $effect(() => { if (form?.revoked) { toast('Disconnected'); invalidateAll(); } if (form?.error) toast(form.error, 'err', 6000); });
+  $effect(() => { if (form?.revoked) { toast('Disconnected'); } if (form?.error) toast(form.error, 'err', 6000); });
 </script>
 <svelte:head><title>MCP · Hedwig</title></svelte:head>
 <div class="top"><div><h1 class="disp">MCP</h1><div class="sub">run Hedwig from Claude Code, Codex or any MCP client · connections belong to your account and reach all your workspaces</div></div></div>

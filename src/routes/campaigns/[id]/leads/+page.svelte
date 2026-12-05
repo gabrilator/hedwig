@@ -1,6 +1,5 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
-  import { invalidateAll } from '$app/navigation';
   import { page } from '$app/state';
   import { ago, fmtDT, labelStatus, n } from '$lib/ui/format';
   let { data, form } = $props();
@@ -103,7 +102,7 @@
           <div class="note">No email yet.{#if d.pending} Step {d.pending.stepIndex + 1} is booked for {fmtDT(d.pending.dueAt)} from {d.pending.account}.{/if}</div>
         {/if}
         {#if d.pending && d.messages.length}<div class="lbl">next: step {d.pending.stepIndex + 1} · {fmtDT(d.pending.dueAt)}</div>{/if}
-        <form method="POST" action="?/status" use:enhance={() => async ({ update }) => { await update(); await invalidateAll(); }} class="acts">
+        <form method="POST" action="?/status" use:enhance={() => async ({ update }) => { await update(); }} class="acts">
           <input type="hidden" name="lead" value={d.lead._id} />
           <select class="in" name="status" style="width:auto">{#each data.statuses as s}<option value={s} selected={s === d.lead.status}>{data.labels[s]}</option>{/each}</select>
           <button class="btn sm pri" type="submit">Set status</button>

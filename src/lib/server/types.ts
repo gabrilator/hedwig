@@ -12,6 +12,8 @@ export interface UserDoc {
   passwordHash: string;
   createdAt: Date;
   lastLoginAt?: Date;
+  /** last request made with a valid session, written at most every few minutes (auth.ts); a login also sets it */
+  lastSeenAt?: Date;
   /** where they came from before signing up (source.ts); absent for older accounts and the bootstrap user */
   source?: import('./source').UserSource;
   passwordChangedAt?: Date;

@@ -20,7 +20,7 @@
   const keys = (e: KeyboardEvent) => { if (e.key === 'Escape') editing = null; else if (e.key === 'Enter') { e.preventDefault(); (e.currentTarget as HTMLElement & { form?: HTMLFormElement | null }).form?.requestSubmit(); } };
   const saveCell = () => async ({ result }: any) => { if (result.type === 'success') { editing = null; await invalidateAll(); } else toast(result.data?.error ?? 'Could not save.', 'err', 7000); };
   /** The message is built at submit time: `enhance` keeps the function it was first given, so a closed-over count would go stale. */
-  const confirmed = (message: () => string) => ({ cancel }: any) => { if (!confirm(message())) { cancel(); return; } return async ({ update }: any) => { selected = []; await update({ reset: false }); await invalidateAll(); }; };
+  const confirmed = (message: () => string) => ({ cancel }: any) => { if (!confirm(message())) { cancel(); return; } return async ({ update }: any) => { selected = []; await update({ reset: false }); }; };
   const n = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 </script>
 <svelte:head><title>{data.table.name} · Lists · Hedwig</title></svelte:head>

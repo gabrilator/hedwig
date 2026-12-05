@@ -1,6 +1,5 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
-  import { invalidateAll } from '$app/navigation';
   import RichEditor from '$lib/ui/RichEditor.svelte';
   import { fly, toast } from '$lib/ui/motion.svelte';
   let { data, form } = $props();
@@ -41,7 +40,7 @@
       <div class="hd"><h3>Step {current + 1}{#if current > 0} · +{steps[current].delayDays} days{/if}</h3>
         <div class="vars"><span class="lbl">insert</span>{#each data.variables as v}<button type="button" class="var" onmousedown={(e) => e.preventDefault()} onclick={() => { editor?.insertText(`{{${v}}}`); dirty = true; }}>{'{{' + v + '}}'}</button>{/each}</div>
       </div>
-      <form class="bd stack" method="POST" action="?/saveAll" use:enhance={() => async ({ update }) => { await update({ reset: false }); await invalidateAll(); }}>
+      <form class="bd stack" method="POST" action="?/saveAll" use:enhance={() => async ({ update }) => { await update({ reset: false }); }}>
         <input type="hidden" name="steps" value={payload} />
         <div class="frow">
           <label class="field" style="grid-column: 1 / -1"><span class="lbl">Subject{#if current > 0} <span class="mute">(leave empty to reply in the same thread)</span>{/if}</span><input class="in" bind:value={steps[current].subject} oninput={() => (dirty = true)} placeholder={current > 0 ? 'empty = same thread as step 1' : 'A quick question for {{companyName}}'} /></label>

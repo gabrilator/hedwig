@@ -10,7 +10,7 @@ import type { SpaceKey, UserDoc } from './types';
 const DAY = 864e5;
 const dayOf = (d: Date) => d.toISOString().slice(0, 10);
 
-export interface AdminRow { id: string; email: string; name: string; joined: Date; lastLogin: Date | null; source: UserSource | null; mailboxes: number; campaigns: number; active: number; sent30: number }
+export interface AdminRow { id: string; email: string; name: string; joined: Date; lastSeen: Date | null; source: UserSource | null; mailboxes: number; campaigns: number; active: number; sent30: number }
 
 /**
  * Who signed up and what they did since: the one read across every space, for /admin only (ADMIN_EMAILS).
@@ -24,14 +24,14 @@ export async function adminOverview(db: Db, now = new Date(), limit = 100) {
     c.users.countDocuments({ createdAt: { $gte: since(1) } }),
     c.users.countDocuments({ createdAt: { $gte: since(7) } }),
     c.users.countDocuments({ createdAt: { $gte: since(30) } }),
-    c.users.find({}, { projection: { email: 1, name: 1, createdAt: 1, lastLoginAt: 1, source: 1 } }).sort({ createdAt: -1 }).limit(limit).toArray(),
+    c.users.find({}, { projection: { email: 1, name: 1, createdAt: 1, lastLoginAt: 1, lastSeenAt: 1, source: 1 } }).sort({ createdAt: -1 }).limit(limit).toArray(),
     c.users.aggregate<{ _id: string; n: number }>([
       { $match: { createdAt: { $gte: since(29) } } },
       { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } }, n: { $sum: 1 } } }
     ]).toArray(),
     c.users.aggregate<{ _id: string | null; n: number; active: number }>([
       { $match: { createdAt: { $gte: since(30) } } },
-      { $group: { _id: '$source.label', n: { $sum: 1 }, active: { $sum: { $cond: [{ $gt: ['$lastLoginAt', null] }, 1, 0] } } } },
+      { $group: { _id: '$source.label', n: { $sum: 1 }, active: { $sum: { $cond: [{ $or: [{ $gt: ['$lastLoginAt', null] }, { $gt: ['$lastSeenAt', null] }] }, 1, 0] } } } },
       { $sort: { n: -1 } },
       { $limit: 25 }
     ]).toArray()
@@ -65,7 +65,7 @@ export async function adminOverview(db: Db, now = new Date(), limit = 100) {
       email: u.email,
       name: u.name,
       joined: u.createdAt,
-      lastLogin: u.lastLoginAt ?? null,
+      lastSeen: u.lastSeenAt && u.lastLoginAt ? (u.lastSeenAt > u.lastLoginAt ? u.lastSeenAt : u.lastLoginAt) : (u.lastSeenAt ?? u.lastLoginAt ?? null),
       source: u.source ?? null,
       mailboxes: sum(spaces, (k) => boxMap.get(k)?.n ?? 0),
       campaigns: sum(spaces, (k) => campMap.get(k)?.n ?? 0),

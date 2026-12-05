@@ -27,7 +27,7 @@
   const newNonce = () => { nonce = crypto.randomUUID(); };
   onMount(newNonce);
   $effect(() => { if (form?.sent) fly(form.note); else if (form?.note) toast(form.note); if (form?.error) toast(form.error, 'err', 7000); });
-  const run = (key: string) => () => { busy = key; return async ({ result, update }: any) => { busy = ''; if (key === 'send' && result.type === 'success') { body = ''; newNonce(); } await update({ reset: false }); await invalidateAll(); }; };
+  const run = (key: string) => () => { busy = key; return async ({ result, update }: any) => { busy = ''; if (key === 'send' && result.type === 'success') { body = ''; newNonce(); } await update({ reset: false }); }; };
   let selected = $state<string[]>([]);
   let deleteConfirmation: ConfirmDelete;
   /** Deleting: after a thread leaves the Inbox, leave the thread pane too, otherwise just refresh what is left. */
