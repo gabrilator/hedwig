@@ -5,6 +5,7 @@
   import ConfirmDelete from '$lib/ui/ConfirmDelete.svelte';
   let { data, form } = $props();
   let confirmer: ConfirmDelete;
+  let unsubInput: HTMLInputElement | undefined = $state();
   async function confirmDelete(e: SubmitEvent) {
     e.preventDefault();
     const formEl = e.currentTarget as HTMLFormElement;
@@ -55,7 +56,7 @@
   <div class="opt"><div><div class="t">Open tracking</div><div class="d">A one-pixel image per email, served from your tracking host. Counted once per email. Some gateways block it; Apple Mail fires it without a human.</div></div><div class="ctl"><Toggle name="openTracking" checked={cp.openTracking} /></div></div>
   <div class="opt"><div><div class="t">Daily limit for this campaign</div><div class="d">Across all its mailboxes. Each mailbox limit still applies on top.</div></div><div class="ctl"><input class="in num" name="dailyLimit" type="number" min="1" value={cp.dailyLimit} /></div></div>
   <div class="opt"><div><div class="t">Test recipient</div><div class="d">Where “Send test” delivers. Never a lead.</div></div><div class="ctl"><input class="in" name="testRecipient" type="email" style="width:260px" value={cp.testRecipient} /></div></div>
-  <div class="opt"><div><div class="t">Unsubscribe line</div><div class="d">Shown at the bottom of every step. The words in [brackets] become the person's own unsubscribe link, for example <code>¿No quieres más emails? [Darte de baja]</code>; without brackets the whole line is the link. Empty = nothing visible in the email; mail clients still get the invisible List-Unsubscribe header (on IMAP/SMTP mailboxes), so Gmail and Outlook show their own unsubscribe button. A click puts the address on the suppression list for the whole space.</div></div><div class="ctl"><input class="in" name="unsubscribeLine" style="width:360px" value={cp.unsubscribeLine} placeholder="Don't want these emails? [Unsubscribe here]" /></div></div>
+  <div class="opt"><div><div class="t">Unsubscribe line</div><div class="d">Shown at the bottom of every step. The words in [brackets] become the person's own unsubscribe link, for example <code>¿No quieres más emails? [Darte de baja]</code>; without brackets the whole line is the link. Empty = nothing visible in the email; mail clients still get the invisible List-Unsubscribe header (on IMAP/SMTP mailboxes), so Gmail and Outlook show their own unsubscribe button. A click puts the address on the suppression list for the whole space.</div></div><div class="ctl" style="gap:8px;flex-wrap:wrap"><input class="in" name="unsubscribeLine" style="width:360px" value={cp.unsubscribeLine} placeholder={data.defaultUnsubscribeLine} bind:this={unsubInput} /><button class="btn sm" type="button" onclick={() => { if (unsubInput) { unsubInput.value = data.defaultUnsubscribeLine; unsubInput.focus(); } }}>Use the default</button></div></div>
   <div class="opt"><div></div><div class="ctl"><button class="btn pri" type="submit">Save options</button></div></div>
 </form>
 <div class="panel" style="margin-top:18px">

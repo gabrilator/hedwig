@@ -6,14 +6,14 @@ import { ObjectId } from 'mongodb';
 import type { Actions, PageServerLoad } from './$types';
 import { cols, getDb } from '$lib/server/db';
 import { bool, ctx, list, num, ownedCampaign, plain, str } from '$lib/server/context';
-import { duplicateCampaign } from '$lib/server/campaigns';
+import { DEFAULT_UNSUBSCRIBE_LINE, duplicateCampaign } from '$lib/server/campaigns';
 
 export const load: PageServerLoad = async ({ locals, params }) => {
   const c = ctx(locals); const db = await getDb();
   const campaign = await ownedCampaign(db, c, params.id);
   const accounts = await cols(db).emailAccounts.find({ space: campaign.space }, { projection: { address: 1, status: 1, dailyLimit: 1, kind: 1 } }).toArray();
   const ready = campaign.status === 'active' ? null : await readiness(db, campaign);
-  return { accounts: plain(accounts), conflicts: ready?.conflicts ?? 0, conflictingContacts: ready?.conflictingContacts ?? [] };
+  return { accounts: plain(accounts), conflicts: ready?.conflicts ?? 0, conflictingContacts: ready?.conflictingContacts ?? [], defaultUnsubscribeLine: DEFAULT_UNSUBSCRIBE_LINE };
 };
 
 const rawActions: Actions = {
