@@ -126,8 +126,10 @@ export async function readTable(db: Db, actor: Actor, id: string, after?: string
   if (more) rows.pop();
   return { table, rows, nextCursor: more ? rows.at(-1)!._id.toHexString() : null };
 }
+/** The most contacts one enroll call takes (the agent tool and each batch of a whole-list enroll). */
+export const ENROLL_MAX = 500;
 export async function enrollContacts(db: Db, actor: Actor, campaignId: string, contactIds: string[], allowPreviousOutreach = false) {
-  z.array(z.string()).min(1).max(200).parse(contactIds);
+  z.array(z.string()).min(1).max(ENROLL_MAX).parse(contactIds);
   const campaign = await campaignFor(db, actor, campaignId);
   return withCampaignEdit(db, campaign._id, async fresh => {
     const c = cols(db), results: { contactId: string; status: string; leadId?: string }[] = [];
@@ -163,7 +165,7 @@ export async function enrollTable(db: Db, actor: Actor, campaignId: string, tabl
     for (const row of result.results) if (row.status !== 'enrolled') skipped[row.status] = (skipped[row.status] ?? 0) + 1;
     batch = [];
   };
-  try { for await (const row of cursor) { batch.push(row._id.toHexString()); if (batch.length === 200) await flush(); } if (batch.length) await flush(); }
+  try { for await (const row of cursor) { batch.push(row._id.toHexString()); if (batch.length === ENROLL_MAX) await flush(); } if (batch.length) await flush(); }
   finally { await cursor.close(); }
   return { enrolled, results: Object.entries(skipped).map(([status, count]) => ({ status, detail: `${count} ${status.replaceAll('_', ' ')}` })) };
 }
