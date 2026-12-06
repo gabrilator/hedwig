@@ -7,6 +7,8 @@ export const STATUS_LABEL: Record<LeadStatus, string> = {
   queued: 'Queued', contacted: 'Contacted', opened: 'Opened', replied: 'Replied', interested: 'Interested', meeting: 'Meeting', won: 'Won',
   not_interested: 'Not interested', bounced: 'Bounced', unsubscribed: 'Unsubscribed', paused: 'Paused'
 };
+/** What a new campaign shows at the bottom of each step; editable in Options. The words in [brackets] become the unsubscribe link. */
+export const DEFAULT_UNSUBSCRIBE_LINE = "Don't want these emails? [Unsubscribe here]";
 /** Statuses from which the sequence keeps going. */
 export const SENDABLE: LeadStatus[] = ['queued', 'contacted', 'opened'];
 
@@ -18,7 +20,7 @@ export function newCampaign(space: SpaceKey, ownerUserId: ObjectId, name: string
   return {
     space, ownerUserId, name: name.trim() || 'Untitled campaign', status: 'draft', schedule: defaultSchedule(timezone),
     steps: [{ subject: '', body: '', delayDays: 0 }], accountIds: [], dailyLimit: 30, stopOnReply: true, oooStops: false,
-    openTracking: true, testRecipient, unsubscribeLine: '',
+    openTracking: true, testRecipient, unsubscribeLine: DEFAULT_UNSUBSCRIBE_LINE,
     createdAt: now, updatedAt: now
   };
 }

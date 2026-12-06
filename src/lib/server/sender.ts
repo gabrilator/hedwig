@@ -19,6 +19,19 @@ export interface BuiltMail { subject: string; text: string; html: string; missin
 /** RFC 2369 + 8058: the unsubscribe link mail clients show on their own, with no text in the email. */
 export const unsubscribeHeaders = (token: string): Record<string, string> => ({ 'List-Unsubscribe': `<${unsubUrl(token)}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' });
 
+/**
+ * A campaign's visible unsubscribe line: the words in [brackets] link to the person's own unsubscribe page (no brackets:
+ * the whole line does). The plain-text copy puts the address in parentheses after those words.
+ */
+export function unsubscribeLine(line: string, url: string): { text: string; html: string } {
+  const m = line.match(/^([^[]*)\[([^\]]+)\](.*)$/s);
+  const [before, link, after] = m ? [m[1], m[2], m[3]] : ['', line, ''];
+  return {
+    text: `${before}${link} (${url})${after}`,
+    html: `<p style="margin:1.5em 0 0;color:#888;font-size:12px">${escapeHtml(before)}<a href="${url}" style="color:#888">${escapeHtml(link)}</a>${escapeHtml(after)}</p>`
+  };
+}
+
 export function buildStepMail(campaign: CampaignDoc, stepIndex: number, lead: Pick<LeadDoc, 'vars' | 'thread' | 'email'>, send: Pick<SendDoc, 'tokens'> | null): BuiltMail {
   const step = campaign.steps[stepIndex];
   if (!step) throw new Error(`Campaign has no step ${stepIndex + 1}`);
@@ -35,12 +48,15 @@ export function buildStepMail(campaign: CampaignDoc, stepIndex: number, lead: Pi
     const h = renderTemplate(step.body, escVars);
     const t = renderTemplate(htmlToText(step.body), vars);
     inner = h.text; text = t.text; missing = h.missing;
-    if (line) { text += `\n\n${line}: ${unsub}`; inner += `<p style="margin:1em 0 0;color:#666;font-size:12px">${escapeHtml(line)}: <a href="${unsub}">${unsub}</a></p>`; }
   } else {
     const body = renderTemplate(step.body, vars);
     text = body.text; missing = body.missing;
-    if (line) text += `\n\n${line}: ${unsub}`;
     inner = textToHtml(text).replace(/^<div[^>]*>|<\/div>$/g, '');
+  }
+  if (line) {
+    const u = unsubscribeLine(line, unsub);
+    text += `\n\n${u.text}`;
+    inner += u.html;
   }
   let html = wrapEmailHtml(inner);
   if (campaign.openTracking && send) html += `<img src="${pixelUrl(send.tokens.open)}" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0">`;

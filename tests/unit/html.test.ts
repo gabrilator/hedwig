@@ -25,7 +25,8 @@ describe('html bodies', () => {
     const b = buildStepMail(campaign, 0, { vars: { companyName: 'Empresa <A&B>' }, email: 'x@y.es' }, null);
     expect(b.html).toContain('Hola <b>equipo</b> de Empresa &lt;A&amp;B&gt;');
     expect(b.text).toContain('Hola equipo de Empresa <A&B>');
-    expect(b.text).toContain('Baja: ');
+    expect(b.text).toMatch(/\n\nBaja \(https?:\/\/.+\/u\/preview\)$/);
+    expect(b.html).toMatch(/<a href="https?:\/\/[^"]+\/u\/preview" style="color:#888">Baja<\/a><\/p>/);
     expect(b.missing).toEqual([]);
   });
 });
@@ -60,5 +61,16 @@ describe('unsubscribe', async () => {
     expect(b.headers!['List-Unsubscribe']).toMatch(/^<https?:\/\/.+\/u\/tok123>$/);
     expect(b.headers!['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
     expect(buildStepMail(campaign, 0, { vars: {}, email: 'x@y.es' }, null).headers).toBeUndefined();
+  });
+  it('links the words in [brackets] to the person\'s own unsubscribe page, in plain and HTML bodies alike', async () => {
+    const { DEFAULT_UNSUBSCRIBE_LINE } = await import('../../src/lib/server/campaigns');
+    expect(DEFAULT_UNSUBSCRIBE_LINE).toBe("Don't want these emails? [Unsubscribe here]");
+    for (const body of ['Hello', '<p>Hello</p>']) {
+      const campaign: any = { steps: [{ subject: 'Hi', body, delayDays: 0 }], unsubscribeLine: 'No more? [Stop <here>] thanks', openTracking: false };
+      const b = buildStepMail(campaign, 0, { vars: {}, email: 'x@y.es' }, { tokens: { open: 'o', unsub: 'tok9' } });
+      expect(b.html).toMatch(/>No more\? <a href="https?:\/\/[^"]+\/u\/tok9" style="color:#888">Stop &lt;here&gt;<\/a> thanks<\/p>/);
+      expect(b.text).toMatch(/^Hello\n\nNo more\? Stop <here> \(https?:\/\/\S+\/u\/tok9\) thanks$/);
+      expect(b.html.match(/\/u\/tok9/g)).toHaveLength(1);
+    }
   });
 });
