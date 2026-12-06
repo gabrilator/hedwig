@@ -18,7 +18,8 @@ import type { AnnouncementDoc, UserDoc } from './types';
  */
 
 export const ANNOUNCE_VARS: Record<string, string> = {
-  name: 'their name',
+  firstName: 'their first name',
+  name: 'their full name',
   email: 'their address',
   unsubscribeUrl: 'the link to stop these emails (added at the bottom when you leave it out)'
 };

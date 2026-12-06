@@ -1,10 +1,12 @@
 import type { Db } from 'mongodb';
+import { firstNameFrom } from './render';
 import { siteSettings } from './siteSettings';
 
 /**
  * The wording of every email Hedwig sends to its own users. Each has a default here; an admin can rewrite the subject and
  * body on /admin/emails (stored in the `settings` document). `{{name}}`-style placeholders are filled when it goes out;
- * an unknown placeholder is left as it is, so a typo shows in the test email instead of vanishing.
+ * an unknown placeholder is left as it is, so a typo shows in the test email instead of vanishing. Wherever `name` is
+ * given, `firstName` is too: its first word, or "there" when there is no name.
  */
 export interface TemplateDef {
   key: string;
@@ -20,30 +22,29 @@ export const TEMPLATES: TemplateDef[] = [
     key: 'welcome',
     label: 'Welcome',
     when: 'Right after someone creates an account.',
-    vars: { name: 'their name', email: 'the address they signed up with', loginUrl: 'the log-in page', accountUrl: 'their account page (name, password, team)', resetUrl: 'the page to reset a forgotten password', mailboxesUrl: 'the page to connect a mailbox' },
+    vars: { firstName: 'their first name', name: 'their full name', email: 'the address they signed up with', loginUrl: 'the log-in page', accountUrl: 'their account page (name, password, team)', resetUrl: 'the page to reset a forgotten password', mailboxesUrl: 'the page to connect a mailbox' },
     subject: 'Welcome to Hedwig',
     body: [
-      'Hi {{name}},', '',
-      'Your Hedwig account is ready.', '',
-      'Log in: {{loginUrl}}',
-      'Your email: {{email}}',
-      'Your account (name, password, team): {{accountUrl}}',
-      'Forgot your password? Reset it here: {{resetUrl}}', '',
-      'First step: connect the mailbox you want to send from at {{mailboxesUrl}}. Then create a campaign.', '',
-      'If you get stuck, reply to this email.'
+      'Hi {{firstName}},', '',
+      'Thanks for signing up. Your account is ready.', '',
+      'Start by connecting the mailbox you want to send from. It takes a couple of minutes:',
+      '{{mailboxesUrl}}', '',
+      'Then create your first campaign, and Hedwig sends it on the schedule you set.', '',
+      'If anything is unclear, reply to this email and a person will answer.', '',
+      'The Hedwig team'
     ].join('\n')
   },
   {
     key: 'reset',
     label: 'Password reset',
     when: 'When someone asks for a new password on the log-in page.',
-    vars: { name: 'their name', email: 'their address', resetLink: 'the one-time link to choose a new password', minutes: 'how long the link works' },
+    vars: { firstName: 'their first name', name: 'their full name', email: 'their address', resetLink: 'the one-time link to choose a new password', minutes: 'how long the link works' },
     subject: 'Reset your Hedwig password',
     body: [
-      'Hi {{name}},', '',
-      'Someone asked to reset the password for {{email}} on Hedwig. Open this link to choose a new one:',
+      'Hi {{firstName}},', '',
+      "Here's your link to choose a new password:",
       '{{resetLink}}', '',
-      'The link works once and expires in {{minutes}} minutes. If you did not ask for this, ignore this email: your password stays the same.'
+      "It works once, for the next {{minutes}} minutes. If you didn't ask for this, ignore this email and your password stays the same."
     ].join('\n')
   },
   {
@@ -53,9 +54,10 @@ export const TEMPLATES: TemplateDef[] = [
     vars: { inviter: 'who invited them', inviterEmail: 'their address', team: 'the team name', email: 'the invited address', link: 'the one-time join link', days: 'days until the link expires' },
     subject: '{{inviter}} invited you to {{team}} on Hedwig',
     body: [
-      '{{inviter}} ({{inviterEmail}}) invited you to join "{{team}}" on Hedwig.', '',
-      'Open this link to join. You sign in, or create your account, with {{email}}:', '{{link}}', '',
-      'The link works once and expires in {{days}} days. If you did not expect this, ignore it: nothing happens until the link is opened.'
+      'Hi,', '',
+      '{{inviter}} invited you to join "{{team}}" on Hedwig so you can run campaigns together.', '',
+      'Join here: {{link}}', '',
+      'Sign in or create your account with {{email}}. The link works once and lasts {{days}} days.'
     ].join('\n')
   },
   {
@@ -65,10 +67,10 @@ export const TEMPLATES: TemplateDef[] = [
     vars: { label: 'Interested or Meeting', who: 'the lead (company and address)', company: 'the company, or the address', campaign: 'the campaign name', kind: '"sounds interested" or "wants a meeting"', reply: 'their reply, without the quoted thread', reason: 'why Jev thinks so', link: 'the thread in the Inbox' },
     subject: '{{label}}: {{company}} · {{campaign}}',
     body: [
-      '{{who}} replied to "{{campaign}}" and {{kind}}.', '',
-      'Their reply:', '{{reply}}', '',
-      "Jev's odds: {{reason}}", '',
-      'Open the thread: {{link}}'
+      'Good news: {{who}} replied to "{{campaign}}" and {{kind}}.', '',
+      'What they said:', '{{reply}}', '',
+      'Why Jev thinks so: {{reason}}', '',
+      'Open the conversation: {{link}}'
     ].join('\n')
   },
   {
@@ -101,6 +103,7 @@ export const TEMPLATES: TemplateDef[] = [
 export const templateDef = (key: string) => TEMPLATES.find((t) => t.key === key);
 
 export function fillTemplate(text: string, vars: Record<string, string | number>): string {
+  if ('name' in vars && !('firstName' in vars)) vars = { ...vars, firstName: firstNameFrom(String(vars.name ?? '')) || 'there' };
   return text.replace(/\{\{\s*([A-Za-z]+)\s*\}\}/g, (all, k: string) => (k in vars ? String(vars[k]) : all));
 }
 

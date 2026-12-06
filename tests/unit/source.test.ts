@@ -55,6 +55,12 @@ describe('email templates', () => {
   it('fills known placeholders and leaves unknown ones visible', () => {
     expect(fillTemplate('Hi {{name}}, {{ email }} {{nope}}', { name: 'Ana', email: 'ana@example.com' })).toBe('Hi Ana, ana@example.com {{nope}}');
   });
+  it('gives firstName from name: its first word, or "there"', () => {
+    expect(fillTemplate('Hi {{firstName}}', { name: 'Ana María Ruiz' })).toBe('Hi Ana');
+    expect(fillTemplate('Hi {{firstName}}', { name: '' })).toBe('Hi there');
+    expect(fillTemplate('Hi {{firstName}}', { name: 'Ana', firstName: 'Annie' })).toBe('Hi Annie');
+    expect(fillTemplate('Hi {{firstName}}', {})).toBe('Hi {{firstName}}');
+  });
 });
 
 describe('Umami tags', () => {

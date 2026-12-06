@@ -8,7 +8,7 @@
   let { data, form } = $props();
 
   let subject = $state('');
-  let body = $state('Hi {{name}},\n\n');
+  let body = $state('Hi {{firstName}},\n\n');
   let exclude = $state('');
   let confirmSend: ConfirmDelete;
 
@@ -16,7 +16,7 @@
   $effect(() => {
     const f = form;
     if (!f) return;
-    if ('sentNow' in f && f.sentNow) { subject = ''; body = 'Hi {{name}},\n\n'; exclude = ''; }
+    if ('sentNow' in f && f.sentNow) { subject = ''; body = 'Hi {{firstName}},\n\n'; exclude = ''; }
     else if ('subject' in f) { subject = f.subject ?? ''; body = f.body ?? ''; exclude = f.exclude ?? ''; }
   });
 

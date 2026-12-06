@@ -54,9 +54,12 @@ describe('password reset', () => {
 describe('system email wording', () => {
   it('uses the admin wording when saved, the default otherwise', async () => {
     await updateSiteSettings(db, {}, ['emails.welcome']);
-    const d = await renderSystemEmail(db, 'welcome', { name: 'Ana', email: 'ana@example.com', loginUrl: 'L', accountUrl: 'A', resetUrl: 'R', mailboxesUrl: 'M' });
+    const d = await renderSystemEmail(db, 'welcome', { name: 'Ana Ruiz', email: 'ana@example.com', loginUrl: 'L', accountUrl: 'A', resetUrl: 'R', mailboxesUrl: 'M' });
     expect(d.subject).toBe('Welcome to Hedwig');
-    expect(d.text).toContain('Reset it here: R');
+    expect(d.text).toMatch(/^Hi Ana,\n/);
+    expect(d.text).toContain('\nM\n');
+    expect(d.text).not.toContain('Ruiz');
+    expect((await renderSystemEmail(db, 'reset', { name: '', email: 'x@example.com', resetLink: 'K', minutes: 30 })).text).toMatch(/^Hi there,\n/);
     await updateSiteSettings(db, { 'emails.welcome': { subject: 'Hola {{name}}', body: 'Entra: {{loginUrl}}', updatedAt: new Date() } });
     expect(await renderSystemEmail(db, 'welcome', { name: 'Ana', loginUrl: 'L' })).toEqual({ subject: 'Hola Ana', text: 'Entra: L' });
     await updateSiteSettings(db, {}, ['emails.welcome']);
