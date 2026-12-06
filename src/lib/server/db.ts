@@ -151,6 +151,8 @@ export function ensureIndexes(d: Db): Promise<void> {
       c.messages.createIndex({ accountId: 1, direction: 1, internetMessageId: 1 }), // a reply already stored is not stored twice
       d.collection('workerEvents').createIndex({ at: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 14 }), // the System tab's event log
       c.announcementSends.createIndex({ announcementId: 1, status: 1 }),
+      c.announcementSends.createIndex({ token: 1 }, { unique: true, partialFilterExpression: { token: { $exists: true } } }), // an open or a click
+      c.announcementSends.createIndex({ email: 1, sentAt: -1 }, { partialFilterExpression: { sentAt: { $exists: true } } }), // a reply, an unsubscribe
       c.posts.createIndex({ status: 1, publishedAt: -1 }),
       c.media.createIndex({ createdAt: -1 })
     ]);

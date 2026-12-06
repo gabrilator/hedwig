@@ -8,6 +8,7 @@ import { escapeHtml, htmlToText, wrapEmailHtml } from './render';
 import { recordEvent } from './stats';
 import { describeFailure, pauseCampaignsWithoutMailbox, recordMailboxFailure, recordMailboxWorking, type Side } from './mailboxHealth';
 import { claimInbox, releaseInbox } from './mailboxLeases';
+import { announcementInbox, recordAnnouncementReply } from './announce';
 import type { CampaignDoc, EmailAccountDoc, LeadDoc, MessageDoc } from './types';
 
 const BOUNCE_FROM = /^(postmaster|mailer-daemon|mail-daemon|no-?reply@.*(microsoftexchange|outlook)|microsoftexchange)/i;
@@ -150,6 +151,8 @@ export async function syncAccount(db: Db, account: EmailAccountDoc, opts: { leas
   let round;
   try {
     const baseline = !account.sync?.baselineDone;
+    // Replies to an admin's email to every account land here too when this is its reply-to mailbox: counted, never stored.
+    const annInbox = !baseline && await announcementInbox(db, account).catch(() => false);
     round = await provider.readInbox(account.sync ?? {}, { baseline }, async (items) => {
       const ids = items.map((i) => i.internetMessageId).filter(Boolean) as string[];
       const stored = new Set(ids.length ? (await c.messages.find({ accountId: account._id, direction: 'in', internetMessageId: { $in: ids } }, { projection: { internetMessageId: 1 } }).toArray()).map((m) => m.internetMessageId) : []);
@@ -158,7 +161,11 @@ export async function syncAccount(db: Db, account: EmailAccountDoc, opts: { leas
         if (item.internetMessageId && stored.has(item.internetMessageId)) continue;
         const bounce = looksLikeBounce(item);
         const match = bounce ? null : await matchItem(db, account, item);
-        if (!bounce && !match) continue;
+        if (!bounce && !match) {
+          const auto = (item.autoSubmitted && item.autoSubmitted.toLowerCase() !== 'no') || OOO_SUBJECT.test(item.subject ?? '');
+          if (annInbox && !auto) await recordAnnouncementReply(db, item.from, item.receivedAt).catch((e) => console.error(`[inbox] announcement reply: ${e?.message ?? e}`));
+          continue;
+        }
         decided.set(item.providerId, { bounce, match });
         wanted.push(item.providerId);
       }

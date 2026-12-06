@@ -8,7 +8,7 @@ export const pixelUrl = (token: string) => `${trackingBase()}/t/o/${token}.gif`;
 export const unsubUrl = (token: string) => `${trackingBase()}/u/${token}`;
 
 /** Prefetch window: an "open" this soon after sending is a machine, not a person. */
-const PREFETCH_MS = 10_000;
+export const PREFETCH_MS = 10_000;
 /** Two pixel hits closer than this are one open by one person (preview pane + full view, a re-render). */
 const HUMAN_GAP_MS = 60_000;
 

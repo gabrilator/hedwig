@@ -1,5 +1,21 @@
 import sanitizeHtml from 'sanitize-html';
 
+/** An admin's email to every account: what an outreach body allows, plus headings, a rule and images by https URL, sized to fit. */
+export function sanitizeAnnouncement(html: string): string {
+  return sanitizeHtml(html ?? '', {
+    allowedTags: ['p', 'br', 'b', 'strong', 'i', 'em', 'u', 's', 'a', 'ul', 'ol', 'li', 'blockquote', 'div', 'span', 'h2', 'h3', 'hr', 'img'],
+    allowedAttributes: { a: ['href'], img: ['src', 'alt', 'style'], '*': [] },
+    allowedSchemes: ['http', 'https', 'mailto'],
+    allowedSchemesByTag: { img: ['https'] },
+    transformTags: {
+      a: (tag, attrs) => ({ tagName: 'a', attribs: { href: attrs.href ?? '' } }),
+      img: (tag, attrs) => ({ tagName: 'img', attribs: { src: attrs.src ?? '', alt: attrs.alt ?? '', style: 'max-width:100%;height:auto;display:block;margin:8px 0' } })
+    },
+    allowedStyles: { img: { 'max-width': [/^100%$/], height: [/^auto$/], display: [/^block$/], margin: [/^8px 0$/] } },
+    exclusiveFilter: (frame) => frame.tag === 'img' && !frame.attribs.src
+  }).replace(/<p><\/p>/g, '<p><br></p>');
+}
+
 /** What an email body may contain after the editor. Everything else is dropped. */
 export function sanitizeBody(html: string): string {
   return sanitizeHtml(html ?? '', {

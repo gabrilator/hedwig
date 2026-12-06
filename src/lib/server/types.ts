@@ -54,7 +54,14 @@ export interface MediaDoc {
 export interface AnnouncementDoc {
   _id: ObjectId;
   subject: string;
+  /** editor HTML (sanitized); older ones are plain text */
   body: string;
+  /** the name people see it from; the address stays LOGIN_FROM's (or the mailbox's) */
+  fromName?: string;
+  /** false: no "unsubscribe here" line at the bottom (the List-Unsubscribe header is always sent). Missing means true. */
+  footer?: boolean;
+  /** the links in the body, in order: a click goes to /t/c/<token>/<index> and is sent on to links[index] */
+  links?: string[];
   /** addresses and @domains left out, as typed */
   exclude: string[];
   createdBy: ObjectId;
@@ -64,6 +71,11 @@ export interface AnnouncementDoc {
   total: number;
   sent: number;
   failed: number;
+  /** people, each counted once: the first open, the first click, the first reply, an unsubscribe from this email */
+  opened?: number;
+  clicked?: number;
+  replied?: number;
+  stopped?: number;
   startedAt?: Date;
   finishedAt?: Date;
   lastError?: string;
@@ -76,6 +88,15 @@ export interface AnnouncementSendDoc {
   status: 'sending' | 'sent' | 'failed';
   at: Date;
   error?: string;
+  /** random, in the open pixel and the click links of this copy */
+  token?: string;
+  sentAt?: Date;
+  firstOpenedAt?: Date;
+  openCount?: number;
+  firstClickedAt?: Date;
+  clickCount?: number;
+  repliedAt?: Date;
+  stoppedAt?: Date;
 }
 /** A "forgot password" link: only the token's SHA-256 is stored; it works once, for RESET_MINUTES. */
 export interface PasswordResetDoc {
