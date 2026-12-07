@@ -40,7 +40,7 @@ export const load: PageServerLoad = async ({ locals }) => {
     if (cp.status === 'active') { try { windowNote = windowWords(cp.schedule, now); } catch { windowNote = 'bad timezone'; } }
     const agent = cp.agentOff ? null : defaultAgent;
     return {
-      id: cp._id.toHexString(), name: cp.name, status: cp.status, steps: cp.steps.length, createdAt: cp.createdAt, startedAt: cp.startedAt ?? null,
+      id: cp._id.toHexString(), name: cp.name, status: cp.status, steps: cp.steps.length, openTracking: cp.openTracking !== false, createdAt: cp.createdAt, startedAt: cp.startedAt ?? null,
       agent: agent ? { name: agent.name, on: !!agent.active } : null,
       leads: total, contacted: done, progress: total ? Math.round((done / total) * 100) : 0,
       sent: st?.sent ?? 0, opens: st?.uniqueOpens ?? 0, replies: st?.replies ?? 0, bounces: st?.bounces ?? 0,

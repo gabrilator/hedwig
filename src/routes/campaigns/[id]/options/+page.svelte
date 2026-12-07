@@ -14,14 +14,15 @@
     if (ok) formEl.submit();
   }
   const cp = $derived(data.campaign);
-  $effect(() => { if (form?.saved) { toast('Options saved'); } });
+  $effect(() => { if (form?.saved) { toast('Options saved'); } if (form?.error && form?.near === 'save') toast('Not saved', 'err', 5000); });
 </script>
 <ConfirmDelete bind:this={confirmer} />
 <style>
   .saved { font-size: 12px; line-height: 1.5; border-left: 4px solid var(--good); padding: 6px 10px; background: var(--panel2); }
   .saved b { font-weight: 600; }
+  .saved.bad { border-left-color: var(--red); color: var(--red); }
 </style>
-{#if form?.error}<div class="flash err" role="alert">{form.error}</div>{/if}
+{#if form?.error && form?.near !== 'save'}<div class="flash err" role="alert">{form.error}</div>{/if}
 {#if form?.resolved}<div class="flash ok" role="status">{form.resolved}</div>{/if}
 {#if data.conflicts}
   <section class="panel" style="margin-bottom:18px" aria-label="Contacts in other active campaigns">
@@ -63,6 +64,7 @@
   <div class="opt"><div><div class="t">Unsubscribe line</div><div class="d">Shown at the bottom of every step. The words in [brackets] become the person's own unsubscribe link, for example <code>¿No quieres más emails? [Darte de baja]</code>; without brackets the whole line is the link. Empty = nothing visible in the email; mail clients still get the invisible List-Unsubscribe header (on IMAP/SMTP mailboxes), so Gmail and Outlook show their own unsubscribe button. A click puts the address on the suppression list for the whole space.</div></div><div class="ctl" style="gap:8px;flex-wrap:wrap"><input class="in" name="unsubscribeLine" style="width:360px" value={cp.unsubscribeLine} placeholder={data.defaultUnsubscribeLine} bind:this={unsubInput} /><button class="btn sm" type="button" onclick={() => { if (unsubInput) { unsubInput.value = data.defaultUnsubscribeLine; unsubInput.focus(); } }}>Use the default</button></div></div>
   <div class="opt">
     <div>
+      {#if form?.error && form?.near === 'save'}<div class="saved bad" role="alert">{form.error}</div>{/if}
       {#if form?.saved}
         {@const s = form.saved}
         <div class="saved" role="status">

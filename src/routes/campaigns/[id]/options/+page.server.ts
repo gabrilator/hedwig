@@ -1,5 +1,5 @@
 import { deleteCampaign, pauseCampaign, startCampaign, readiness, resolveCampaignConflict } from '$lib/server/campaignOperations';
-import { OperationError } from '$lib/server/operations';
+import { OperationError, withCampaignEdit } from '$lib/server/operations';
 import { guardCampaignActions } from '$lib/server/webCampaignActions';
 import { fail, redirect } from '@sveltejs/kit';
 import { ObjectId } from 'mongodb';
@@ -24,12 +24,22 @@ const rawActions: Actions = {
     try { return { resolved: await resolveCampaignConflict(db, { userId: c.user._id, space: campaign.space }, params.id, str(fd, 'lead'), str(fd, 'choice')) }; }
     catch (e) { if (e instanceof OperationError) return fail(409, { error: e.message }); throw e; }
   },
+  /**
+   * Saves under the campaign lock, running or not: the sender and the planner read these options fresh for every email,
+   * so a running campaign takes them from its next email. Its mailboxes are the exception (leads are pinned to one, and
+   * booked sends name one): changing those needs a pause, and then nothing is saved, with the reason next to the button.
+   */
   save: async ({ request, locals, params }) => {
     const c = ctx(locals); const db = await getDb();
-    const campaign = await ownedCampaign(db, c, params.id);
+    const owned = await ownedCampaign(db, c, params.id);
     const fd = await request.formData();
+    try { return await withCampaignEdit(db, owned._id, async (campaign) => {
     const accountIds = list(fd, 'accountIds').filter((s) => ObjectId.isValid(s)).map((s) => new ObjectId(s));
     const valid = await cols(db).emailAccounts.find({ _id: { $in: accountIds }, space: campaign.space }, { projection: { _id: 1 } }).toArray();
+    const sameMailboxes = (a: ObjectId[], b: ObjectId[]) => a.length === b.length && a.every((id) => b.some((x) => x.equals(id)));
+    if (campaign.status === 'active' && !sameMailboxes(valid.map((a) => a._id), campaign.accountIds)) {
+      return fail(409, { error: 'This campaign is running: pause it to change its mailboxes. Nothing was saved.', near: 'save' });
+    }
     await cols(db).emailAccounts.updateMany({ _id: { $in: valid.map((a) => a._id) }, timezone: { $exists: false } }, { $set: { timezone: campaign.schedule.timezone } });
     const set = {
       name: str(fd, 'name') || campaign.name, accountIds: valid.map((a) => a._id), stopOnReply: bool(fd, 'stopOnReply'), oooStops: bool(fd, 'oooStops'),
@@ -39,6 +49,8 @@ const rawActions: Actions = {
     await cols(db).campaigns.updateOne({ _id: campaign._id }, { $set: set });
     // What was stored, said back on the page next to the button.
     return { saved: { mailboxes: set.accountIds.length, stopOnReply: set.stopOnReply, oooStops: set.oooStops, openTracking: set.openTracking, dailyLimit: set.dailyLimit } };
+    }, true); }
+    catch (e) { if (e instanceof OperationError) return fail(409, { error: `${e.message} Nothing was saved.`, near: 'save' }); throw e; }
   },
   activate: async ({ locals, params }) => {
     const c = ctx(locals); const db = await getDb();
@@ -85,4 +97,5 @@ const rawActions: Actions = {
   }
 };
 
-export const actions = guardCampaignActions(rawActions, ["save"]);
+// save takes the campaign lock itself (it may run on an active campaign), so it stays out of the guard list.
+export const actions = guardCampaignActions(rawActions, []);

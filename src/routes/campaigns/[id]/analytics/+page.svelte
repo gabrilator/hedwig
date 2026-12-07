@@ -8,7 +8,7 @@
 <div class="kpis">
   <div class="kpi"><div class="lbl">Leads</div><div class="v num">{n(data.counts.total)}</div><div class="s">{n(contacted)} contacted · {n(data.counts.queued)} queued</div></div>
   <div class="kpi"><div class="lbl">Sent</div><div class="v num">{n(data.totals.sent)}</div><div class="s">{data.byStep.map((s: any) => `step ${s.key + 1}: ${s.sent}`).join(' · ') || 'nothing yet'}</div></div>
-  <div class="kpi"><div class="lbl">Opened</div><div class="v num">{pctInt(data.totals.uniqueOpens, data.totals.sent).replace('%', '')}<small>%</small></div><div class="s">{data.totals.uniqueOpens} unique of {data.totals.sent} sent</div></div>
+  <div class="kpi"><div class="lbl">Opened</div><div class="v num">{pctInt(data.totals.uniqueOpens, data.totals.sent).replace('%', '')}<small>%</small></div><div class="s">{data.totals.uniqueOpens} unique of {data.totals.sent} sent</div>{#if !data.campaign.openTracking}<div class="s r">Open tracking is off: opens are not counted. Turn it on in <a href="/campaigns/{data.campaign._id}/options">Options</a>.</div>{/if}</div>
   <div class="kpi hot"><div class="lbl">Replied</div><div class="v num">{data.totals.replies}</div><div class="s">{pct(data.totals.replies, contacted)} of contacted</div></div>
   <div class="kpi" class:warn={data.totals.sent && data.totals.bounces / data.totals.sent >= 0.05}><div class="lbl">Bounced</div><div class="v num">{data.totals.bounces}</div><div class="s">{pct(data.totals.bounces, data.totals.sent)} · alarm at 5%</div></div>
   <div class="kpi hot"><div class="lbl">Interested</div><div class="v num">{opps}</div><div class="s">{data.counts.interested} interested · {data.counts.meeting} meeting · {data.counts.won} won</div></div>

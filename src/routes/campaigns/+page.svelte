@@ -67,7 +67,7 @@
             <td data-l="Progress"><div class="pw"><div class="bar" class:done={cp.status === 'completed'}><i style="--p:{cp.progress}%"></i></div><span class="num">{cp.progress}%</span></div></td>
             <td class="rt num" data-l="Leads">{n(cp.leads)}</td>
             <td class="rt num" data-l="Sent">{n(cp.sent)}</td>
-            <td class="rt num" data-l="Opened">{cp.opens} <span class="mute">· {pctInt(cp.opens, cp.sent)}</span></td>
+            <td class="rt num" data-l="Opened">{#if cp.openTracking}{cp.opens} <span class="mute">· {pctInt(cp.opens, cp.sent)}</span>{:else}<span class="mute" title="Open tracking is off for this campaign: opens are not counted. Turn it on in the campaign's Options.">off</span>{/if}</td>
             <td class="rt num" data-l="Replied"><b>{cp.replies}</b> <span class="mute">· {pctInt(cp.replies, cp.contacted)}</span></td>
             <td class="rt num" data-l="Opps"><span class="y">{cp.opps}</span></td>
             <td data-l="Mailboxes">{#each cp.accounts as a}<span class="chip">{a}</span> {/each}{#if !cp.accounts.length}<span class="chip add">none yet</span>{/if}</td>
