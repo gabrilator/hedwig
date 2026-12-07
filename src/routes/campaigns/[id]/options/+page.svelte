@@ -40,7 +40,7 @@
     </div>
   </section>
 {/if}
-<form class="panel" method="POST" action="?/save" use:enhance>
+<form class="panel" method="POST" action="?/save" use:enhance={() => async ({ update }) => { await update({ reset: false }); }}>
   <div class="opt"><div><div class="t">Name</div></div><div class="ctl"><input class="in" name="name" value={cp.name} style="width:320px" /></div></div>
   <div class="opt"><div><div class="t">Sending mailboxes</div><div class="d">Leads are split across these mailboxes and pinned to one for the whole sequence. Each mailbox keeps its own daily limit.</div></div>
     <div class="ctl" style="flex-direction:column;align-items:flex-end;gap:6px">
