@@ -8,10 +8,10 @@ import { ImapSmtpProvider, PRESETS, presetForMx } from '$lib/server/mail/imapSmt
 import { detectProvider } from '$lib/server/dns';
 import { enqueue } from '$lib/server/jobs';
 import { isEmail } from '$lib/server/render';
-import { masterKeyProblem } from '$lib/server/env';
+import { masterKeyProblem, microsoftConfigured } from '$lib/server/env';
 import type { EmailAccountDoc } from '$lib/server/types';
 
-export const load: PageServerLoad = async ({ locals }) => { ctx(locals); return { presets: PRESETS }; };
+export const load: PageServerLoad = async ({ locals }) => { ctx(locals); return { presets: PRESETS, msConfigured: microsoftConfigured() }; };
 
 function fromForm(fd: FormData, c: ReturnType<typeof ctx>): { account: EmailAccountDoc; error?: string } {
   const address = str(fd, 'address').toLowerCase();
@@ -48,8 +48,8 @@ export const actions: Actions = {
     if (keyProblem) return fail(400, { error: `${keyProblem} See Setup.`, values: echo(fd) });
     const { account, error } = fromForm(fd, c);
     if (error) return fail(400, { error, values: echo(fd) });
-    const r = await new ImapSmtpProvider(db, account).test();
-    return r.ok ? { testOk: r.detail, values: echo(fd) } : fail(400, { error: r.detail, values: echo(fd) });
+    const test = await new ImapSmtpProvider(db, account).testParts();
+    return test.ok ? { test, values: echo(fd) } : fail(400, { test, values: echo(fd) });
   },
   save: async ({ request, locals }) => {
     const c = ctx(locals); const db = await getDb(); const fd = await request.formData();
@@ -58,8 +58,8 @@ export const actions: Actions = {
     const { account, error } = fromForm(fd, c);
     if (error) return fail(400, { error, values: echo(fd) });
     if (await cols(db).emailAccounts.findOne({ address: account.address })) return fail(400, { error: `${account.address} is already connected.`, values: echo(fd) });
-    const r = await new ImapSmtpProvider(db, account).test();
-    if (!r.ok) return fail(400, { error: `Not saved. ${r.detail}`, values: echo(fd) });
+    const test = await new ImapSmtpProvider(db, account).testParts();
+    if (!test.ok) return fail(400, { error: 'Not connected: the test failed. Fix the servers or the password and try again.', test, values: echo(fd) });
     await cols(db).emailAccounts.insertOne(account);
     await enqueue(db, 'dns-check', { accountId: account._id.toHexString() });
     await enqueue(db, 'sync-account', { accountId: account._id.toHexString() });

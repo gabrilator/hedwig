@@ -128,6 +128,15 @@ export const IMAP_ROUND_MAX = 500;
 const LOGIN_HINT = ' → the server rejected the login. Use the full address as user and the mailbox password; on Titan also check Settings → Email clients that IMAP access is on.';
 const explain = (e: unknown) => (e instanceof MailStageError ? `${e.message}${e.auth ? LOGIN_HINT : ''}` : replyOf(e));
 
+export interface TestSide { ok: boolean; text: string; detail?: string }
+/** One side of a connection test that failed: what to check, in plain words, with the server's own answer kept. */
+function failedSide(e: unknown, host: string, port: number): TestSide {
+  const detail = e instanceof MailStageError ? e.message : replyOf(e);
+  if (e instanceof MailStageError && e.auth) return { ok: false, text: 'the server refused the login. Check the password (an app password for Google, Zoho and iCloud) and the login.', detail };
+  if (e instanceof MailStageError && e.stage === 'connect') return { ok: false, text: `could not reach ${host}:${port}. Check the server name and the port.`, detail };
+  return { ok: false, text: explain(e), detail };
+}
+
 export class ImapSmtpProvider implements MailProvider {
   kind = 'imapSmtp' as const;
   constructor(private db: Db, private account: EmailAccountDoc) {}
@@ -178,15 +187,21 @@ export class ImapSmtpProvider implements MailProvider {
   }
 
   async test() {
+    const r = await this.testParts();
+    const parts = [r.smtp.ok ? 'SMTP login ok' : `SMTP: ${r.smtp.text}`, r.imap.ok ? `IMAP ok · INBOX has ${r.imap.messages} messages` : `IMAP: ${r.imap.text}`];
+    return { ok: r.ok, detail: parts.join(' · ') };
+  }
+
+  /** Both sides at once, each with its own answer: what the Connect page shows line by line. */
+  async testParts(): Promise<{ ok: boolean; smtp: TestSide; imap: TestSide & { messages?: number } }> {
     const [smtp, imap] = await Promise.allSettled([
       this.checkSend(),
       this.withImap(MAIL_TIMEOUTS.inboxRound, async (client, step) => (await step('open inbox', () => client.mailboxOpen('INBOX'))).exists)
     ]);
-    const parts: string[] = [];
-    let ok = true;
-    if (smtp.status === 'fulfilled') parts.push('SMTP login ok'); else { ok = false; parts.push(`SMTP: ${explain(smtp.reason)}`); }
-    if (imap.status === 'fulfilled') parts.push(`IMAP ok · INBOX has ${imap.value} messages`); else { ok = false; parts.push(`IMAP: ${explain(imap.reason)}`); }
-    return { ok, detail: parts.join(' · ') };
+    const { imap: im, smtp: sm } = this.account;
+    const s = smtp.status === 'fulfilled' ? { ok: true, text: 'login works' } : failedSide(smtp.reason, sm!.host, sm!.port);
+    const i = imap.status === 'fulfilled' ? { ok: true, text: `login works · the inbox has ${imap.value} emails`, messages: imap.value } : failedSide(imap.reason, im!.host, im!.port);
+    return { ok: s.ok && i.ok, smtp: s, imap: i };
   }
 
   async checkSend(): Promise<void> {
