@@ -53,11 +53,11 @@ export async function effectiveAgent(db: Db, campaign: Pick<CampaignDoc, 'space'
   return ensureDefaultAgent(db, campaign.space, campaign.ownerUserId);
 }
 
-/** What a campaign's agent does, in one line for the screens. */
+/** Why a campaign's replies are not labelled, in one line for the screens; empty when the agent is on. */
 export function describeAgent(a: AgentDoc | null): string {
   if (!a) return 'No agent on this campaign: replies are only matched and stopped, never labelled.';
   if (!a.active) return `${a.name} is switched off on the Agents screen.`;
-  return `${a.name} reads every reply once with Jev and labels it meeting, interested or replied. Meeting and interested replies email the campaign owner. It never sends anything to a lead.`;
+  return '';
 }
 
 // ---------- text ----------

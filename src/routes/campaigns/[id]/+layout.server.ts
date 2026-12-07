@@ -2,7 +2,7 @@ import type { LayoutServerLoad } from './$types';
 import { cols, getDb } from '$lib/server/db';
 import { ctx, ownedCampaign, plain } from '$lib/server/context';
 import { activationProblems, leadCounts } from '$lib/server/campaigns';
-import { windowFor } from '$lib/server/planner';
+import { windowWords } from '$lib/server/planner';
 import { effectiveAgent } from '$lib/server/agent';
 
 export const load: LayoutServerLoad = async ({ locals, params }) => {
@@ -15,7 +15,7 @@ export const load: LayoutServerLoad = async ({ locals, params }) => {
     effectiveAgent(db, campaign)
   ]);
   let windowNote = '';
-  try { const w = windowFor(campaign.schedule, new Date()); windowNote = w.open ? 'window open now' : `window closed: ${w.reason}`; } catch { windowNote = 'invalid timezone'; }
+  try { windowNote = windowWords(campaign.schedule, new Date()); } catch { windowNote= 'invalid timezone'; }
   return {
     campaign: plain(campaign), counts, accountsUsed: plain(accounts), problems: activationProblems(campaign, counts.total), windowNote,
     agent: agent ? { id: agent._id.toHexString(), name: agent.name, active: agent.active } : null

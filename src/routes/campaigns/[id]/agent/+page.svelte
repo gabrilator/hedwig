@@ -18,9 +18,8 @@
   <div class="stack">
     <div class="aibox" class:off={!data.on || !data.spaceAgent.active || !data.canLabel}>
       <div class="row"><span class="light" class:on={data.on && data.spaceAgent.active && data.canLabel}><i></i>{data.on ? data.spaceAgent.name : 'no agent'}</span><span class="mute">Jev labels</span></div>
-      <div>{data.what}</div>
+      {#if data.what}<div>{data.what}</div>{/if}
       {#if !data.canLabel}<div class="r">No Jev key on the server: nothing is labelled until <code>TYPESAFE_API_KEY</code> is in the environment (see <a href="/agents">Agents</a>).</div>{/if}
-      <div>Labels: meeting, interested, replied. Meeting and interested also set the lead's status when Jev is at least 75% sure, and only from an automatic status. Once you set a lead's status by hand the agent stops labelling that lead (Label again in the Inbox hands it back). Meeting and interested email the campaign owner.</div>
     </div>
     <div class="panel">
       <div class="hd"><h3>Latest labels on this campaign</h3><a class="btn sm ghost" href="/inbox?campaign={cp._id}">open in inbox</a></div>

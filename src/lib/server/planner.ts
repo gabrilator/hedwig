@@ -42,6 +42,21 @@ export function nextOpen(s: ScheduleSpec, from: Date): Date | null {
   return null;
 }
 
+/** When a campaign sends, for the screens, in its own timezone: "sending until 17:00", "sends from 09:00", "sends Mon 8 Dec from 09:00". */
+export function windowWords(s: ScheduleSpec, now: Date): string {
+  const w = windowFor(s, now);
+  if (w.open) return `sending until ${s.to}`;
+  if (w.reason === 'schedule ended') return 'schedule ended';
+  const next = nextOpen(s, now);
+  if (!next) return 'no sending day in the next 3 weeks';
+  const zone = s.timezone || 'UTC';
+  const at = DateTime.fromJSDate(next, { zone }), today = DateTime.fromJSDate(now, { zone });
+  const hm = at.toFormat('HH:mm');
+  if (at.hasSame(today, 'day')) return `sends from ${hm}`;
+  if (at.hasSame(today.plus({ days: 1 }), 'day')) return `sends tomorrow from ${hm}`;
+  return `sends ${at.toFormat('ccc d LLL')} from ${hm}`;
+}
+
 /** n moments spread evenly between from and to, each nudged by up to ±40% of the gap. Never a burst. */
 export function spreadSlots(from: Date, to: Date, n: number, rnd: () => number = Math.random): Date[] {
   if (n <= 0) return [];

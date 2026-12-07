@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nextOpen, spreadSlots, windowFor } from '../../src/lib/server/planner';
+import { nextOpen, spreadSlots, windowFor, windowWords } from '../../src/lib/server/planner';
 import { effectiveDailyLimit, selfPauseReason } from '../../src/lib/server/accounts';
 
 const lisbon = { timezone: 'Europe/Lisbon', from: '09:00', to: '15:00', days: [1, 2, 3, 4, 5] };
@@ -28,6 +28,16 @@ describe('nextOpen', () => {
   it('moves a Saturday to Monday 09:00 local', () => {
     const n = nextOpen(lisbon, new Date('2026-09-05T10:00:00Z'))!;
     expect(n.toISOString()).toBe('2026-09-07T08:00:00.000Z');
+  });
+});
+describe('windowWords', () => {
+  it('says when the campaign sends, in its own zone', () => {
+    expect(windowWords(lisbon, new Date('2026-09-03T10:00:00Z'))).toBe('sending until 15:00'); // Thu 11:00
+    expect(windowWords(lisbon, new Date('2026-09-03T07:30:00Z'))).toBe('sends from 09:00'); // Thu 08:30
+    expect(windowWords(lisbon, new Date('2026-09-03T15:00:00Z'))).toBe('sends tomorrow from 09:00'); // Thu 16:00
+    expect(windowWords(lisbon, new Date('2026-09-04T15:00:00Z'))).toBe('sends Mon 7 Sep from 09:00'); // Fri 16:00
+    expect(windowWords(lisbon, new Date('2026-09-05T10:00:00Z'))).toBe('sends Mon 7 Sep from 09:00'); // Saturday
+    expect(windowWords({ ...lisbon, endAt: new Date('2026-09-01T00:00:00Z') }, new Date('2026-09-03T10:00:00Z'))).toBe('schedule ended');
   });
 });
 describe('spreadSlots', () => {

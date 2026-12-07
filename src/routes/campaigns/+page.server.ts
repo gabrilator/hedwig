@@ -5,7 +5,7 @@ import { cols, getDb } from '$lib/server/db';
 import { ctx, ownedCampaign, plain, str } from '$lib/server/context';
 import { duplicateCampaign, newCampaign } from '$lib/server/campaigns';
 import { groupedTotals } from '$lib/server/stats';
-import { windowFor } from '$lib/server/planner';
+import { windowWords } from '$lib/server/planner';
 import { isTimezone, timezoneOptions } from '$lib/server/timezones';
 import { ensureDefaultAgent } from '$lib/server/agent';
 import { deleteCampaign } from '$lib/server/campaignOperations';
@@ -37,7 +37,7 @@ export const load: PageServerLoad = async ({ locals }) => {
     const st = statRows.find((r) => r._id.equals(cp._id));
     const done = total - (leads.queued ?? 0);
     let windowNote = '';
-    if (cp.status === 'active') { try { const w = windowFor(cp.schedule, now); windowNote = w.open ? 'window open' : (w.reason ?? ''); } catch { windowNote = 'bad timezone'; } }
+    if (cp.status === 'active') { try { windowNote = windowWords(cp.schedule, now); } catch { windowNote = 'bad timezone'; } }
     const agent = cp.agentOff ? null : defaultAgent;
     return {
       id: cp._id.toHexString(), name: cp.name, status: cp.status, steps: cp.steps.length, createdAt: cp.createdAt, startedAt: cp.startedAt ?? null,
