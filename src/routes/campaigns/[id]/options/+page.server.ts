@@ -31,12 +31,14 @@ const rawActions: Actions = {
     const accountIds = list(fd, 'accountIds').filter((s) => ObjectId.isValid(s)).map((s) => new ObjectId(s));
     const valid = await cols(db).emailAccounts.find({ _id: { $in: accountIds }, space: campaign.space }, { projection: { _id: 1 } }).toArray();
     await cols(db).emailAccounts.updateMany({ _id: { $in: valid.map((a) => a._id) }, timezone: { $exists: false } }, { $set: { timezone: campaign.schedule.timezone } });
-    await cols(db).campaigns.updateOne({ _id: campaign._id }, { $set: {
+    const set = {
       name: str(fd, 'name') || campaign.name, accountIds: valid.map((a) => a._id), stopOnReply: bool(fd, 'stopOnReply'), oooStops: bool(fd, 'oooStops'),
       openTracking: bool(fd, 'openTracking'), dailyLimit: Math.max(1, num(fd, 'dailyLimit', campaign.dailyLimit)), testRecipient: str(fd, 'testRecipient'),
       unsubscribeLine: str(fd, 'unsubscribeLine'), updatedAt: new Date()
-    } });
-    return { saved: true };
+    };
+    await cols(db).campaigns.updateOne({ _id: campaign._id }, { $set: set });
+    // What was stored, said back on the page next to the button.
+    return { saved: { mailboxes: set.accountIds.length, stopOnReply: set.stopOnReply, oooStops: set.oooStops, openTracking: set.openTracking, dailyLimit: set.dailyLimit } };
   },
   activate: async ({ locals, params }) => {
     const c = ctx(locals); const db = await getDb();

@@ -1,6 +1,6 @@
 <script lang="ts">
   import '../app.css';
-  import { page } from '$app/state';
+  import { page, updated } from '$app/state';
   import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
   import { navEnd, navStart } from '$lib/ui/slowNav';
   import { onMount } from 'svelte';
@@ -98,6 +98,9 @@
         <button class="logo" type="button" onclick={() => { fly(); goto('/campaigns'); }}><Owl size={30} /><span class="word disp">Hedwig</span></button>
         <span class="mtop-r">{#if theme.known}<button class="linkbtn mute" type="button" onclick={toggleTheme}>{theme.light ? 'dark' : 'light'}</button>{/if}<a class="orgsw" href="/team">{data.space?.name} ▾</a></span>
       </div>
+      {#if updated.current}
+        <button class="flash err mbanner upd" type="button" onclick={() => location.reload()}>Hedwig was updated while this page was open. Reload it before you save anything → Reload now</button>
+      {/if}
       {#if data.mailboxProblems?.length && page.url.pathname !== '/mailboxes'}
         <a class="flash err mbanner" href="/mailboxes">{data.mailboxProblems.join(', ')} {data.mailboxProblems.length === 1 ? 'is' : 'are'} disconnected: campaigns do not send from {data.mailboxProblems.length === 1 ? 'it' : 'them'} and replies are not picked up. Reconnect →</a>
       {/if}
@@ -119,5 +122,6 @@
 
 <style>
   .mbanner { display: block; text-decoration: none; color: inherit; }
+  .upd { width: 100%; text-align: left; cursor: pointer; font: inherit; font-size: 12px; }
   .rdot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--red); margin-left: 6px; vertical-align: middle; }
 </style>

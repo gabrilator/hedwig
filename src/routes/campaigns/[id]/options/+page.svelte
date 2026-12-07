@@ -17,6 +17,10 @@
   $effect(() => { if (form?.saved) { toast('Options saved'); } });
 </script>
 <ConfirmDelete bind:this={confirmer} />
+<style>
+  .saved { font-size: 12px; line-height: 1.5; border-left: 4px solid var(--good); padding: 6px 10px; background: var(--panel2); }
+  .saved b { font-weight: 600; }
+</style>
 {#if form?.error}<div class="flash err" role="alert">{form.error}</div>{/if}
 {#if form?.resolved}<div class="flash ok" role="status">{form.resolved}</div>{/if}
 {#if data.conflicts}
@@ -57,7 +61,18 @@
   <div class="opt"><div><div class="t">Daily limit for this campaign</div><div class="d">Across all its mailboxes. Each mailbox limit still applies on top.</div></div><div class="ctl"><input class="in num" name="dailyLimit" type="number" min="1" value={cp.dailyLimit} /></div></div>
   <div class="opt"><div><div class="t">Test recipient</div><div class="d">Where “Send test” delivers. Never a lead.</div></div><div class="ctl"><input class="in" name="testRecipient" type="email" style="width:260px" value={cp.testRecipient} /></div></div>
   <div class="opt"><div><div class="t">Unsubscribe line</div><div class="d">Shown at the bottom of every step. The words in [brackets] become the person's own unsubscribe link, for example <code>¿No quieres más emails? [Darte de baja]</code>; without brackets the whole line is the link. Empty = nothing visible in the email; mail clients still get the invisible List-Unsubscribe header (on IMAP/SMTP mailboxes), so Gmail and Outlook show their own unsubscribe button. A click puts the address on the suppression list for the whole space.</div></div><div class="ctl" style="gap:8px;flex-wrap:wrap"><input class="in" name="unsubscribeLine" style="width:360px" value={cp.unsubscribeLine} placeholder={data.defaultUnsubscribeLine} bind:this={unsubInput} /><button class="btn sm" type="button" onclick={() => { if (unsubInput) { unsubInput.value = data.defaultUnsubscribeLine; unsubInput.focus(); } }}>Use the default</button></div></div>
-  <div class="opt"><div></div><div class="ctl"><button class="btn pri" type="submit">Save options</button></div></div>
+  <div class="opt">
+    <div>
+      {#if form?.saved}
+        {@const s = form.saved}
+        <div class="saved" role="status">
+          <b>Saved.</b> {s.mailboxes} sending mailbox{s.mailboxes === 1 ? '' : 'es'} · stop on reply {s.stopOnReply ? 'on' : 'off'} · out-of-office {s.oooStops ? 'counts' : 'does not count'} · open tracking {s.openTracking ? 'on' : 'off'} · {s.dailyLimit} a day
+          {#if !s.mailboxes}<div class="r">No sending mailbox is ticked: this campaign has nothing to send from.</div>{/if}
+        </div>
+      {/if}
+    </div>
+    <div class="ctl"><button class="btn pri" type="submit">Save options</button></div>
+  </div>
 </form>
 <div class="panel" style="margin-top:18px">
   <div class="opt"><div><div class="t">Campaign state · <span class="pill {cp.status}">{cp.status}</span></div><div class="d">Pause cancels today's booked sends; resume books again at the next tick. Duplicate makes a new draft with the same steps, schedule, mailboxes and options, and no leads.</div></div>
