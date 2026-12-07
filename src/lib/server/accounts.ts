@@ -4,15 +4,8 @@ import { cols } from './db';
 import { totals } from './stats';
 import type { EmailAccountDoc } from './types';
 
-export const RAMP_START = 10;
-export const RAMP_STEP = 5;
-
-/** New mailboxes start at 10 a day and gain 5 a week until they reach their limit. */
-export function effectiveDailyLimit(acc: Pick<EmailAccountDoc, 'dailyLimit' | 'ramp'>, now: Date): number {
-  if (!acc.ramp?.enabled) return acc.dailyLimit;
-  const weeks = Math.max(0, Math.floor((now.getTime() - new Date(acc.ramp.startedAt).getTime()) / (7 * 864e5)));
-  return Math.max(1, Math.min(acc.dailyLimit, RAMP_START + RAMP_STEP * weeks));
-}
+import { effectiveDailyLimit } from '../ramp';
+export { RAMP_START, RAMP_STEP, effectiveDailyLimit } from '../ramp';
 
 /** Sends over the last 24 hours: the bounce-rate denominator, not the limit. */
 export async function sentLast24h(db: Db, accountId: ObjectId, now: Date): Promise<number> {

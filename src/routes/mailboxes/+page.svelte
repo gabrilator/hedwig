@@ -5,7 +5,7 @@
   import { fly, toast } from '$lib/ui/motion.svelte';
   import Owl from '$lib/ui/Owl.svelte';
   import Info from '$lib/ui/Info.svelte';
-  import TimezoneSelect from '$lib/ui/TimezoneSelect.svelte';
+  import MailboxSettings from './MailboxSettings.svelte';
   let { data, form } = $props();
   let editing = $state<string | null>(null);
   let busy = $state('');
@@ -75,22 +75,16 @@
           {/if}
           {#if editing === a.id}
             <tr><td colspan="8">
-              <div class="stack">
-                <form class="acts" method="POST" action="?/limit" use:enhance>
-                  <input type="hidden" name="id" value={a.id} />
-                  <label class="field"><span class="lbl">From name</span><input class="in" name="fromName" value={a.fromName} style="width:200px" /></label>
-                  <label class="field"><span class="lbl">Daily limit</span><input class="in num" name="dailyLimit" type="number" min="1" max="500" value={a.dailyLimit} style="width:100px" /></label>
-                  <label class="field"><span class="lbl">Pause itself at</span><span class="acts" style="gap:6px"><input class="in num" name="bouncePausePct" type="number" min="0" max="100" step="0.5" value={a.bouncePausePct} style="width:80px" /><span class="mute">% bounces</span></span><span class="help">Over the last 7 days, once there are 20 sends and 2 bounces. 0 = never pause by itself.</span></label>
-                  <label class="field"><span class="lbl">Ramp</span><label class="chip" style="cursor:pointer"><input type="checkbox" name="ramp" checked={a.ramp?.enabled} /> new mailbox: 10/day, +5 a week</label></label>
-                  <label class="field" style="min-width:260px"><span class="lbl">Day resets at midnight in</span><TimezoneSelect zones={data.timezones} value={a.timezone} required={false} /><span class="help">The daily limit counts from this midnight. Set from the first campaign that used the mailbox.</span></label>
-                  <div class="field"><span class="lbl">&nbsp;</span><button class="btn sm pri" type="submit">Save</button></div>
-                </form>
-                <div class="acts">
+              <div class="stack" style="gap:14px">
+                <MailboxSettings {a} zones={data.timezones} />
+                <div class="tools">
+                <div class="acts" style="gap:8px">
                   <form method="POST" action="?/test" use:enhance={run(`test:${a.id}`)}><input type="hidden" name="id" value={a.id} /><button class="btn sm" disabled={busy === `test:${a.id}`}>{busy === `test:${a.id}` ? 'Testing…' : 'Test connection'}</button></form>
                   <form method="POST" action="?/sync" use:enhance={run(`sync:${a.id}`)}><input type="hidden" name="id" value={a.id} /><button class="btn sm" disabled={busy === `sync:${a.id}`}>{busy === `sync:${a.id}` ? 'Queued…' : 'Sync inbox now'}</button></form>
                   <form method="POST" action="?/dns" use:enhance={run(`dns:${a.id}`)}><input type="hidden" name="id" value={a.id} /><button class="btn sm" disabled={busy === `dns:${a.id}`}>{busy === `dns:${a.id}` ? 'Queued…' : 'Re-check DNS'}</button></form>
                   {#if a.status === 'active'}<form method="POST" action="?/pause" use:enhance><input type="hidden" name="id" value={a.id} /><button class="btn sm ghost">Pause</button></form>{:else}<form method="POST" action="?/resume" use:enhance><input type="hidden" name="id" value={a.id} /><button class="btn sm blue">Resume</button></form>{/if}
-                  <form method="POST" action="?/delete" use:enhance onsubmit={(e) => { if (!confirm(`Remove ${a.address}?`)) e.preventDefault(); }}><input type="hidden" name="id" value={a.id} /><button class="btn sm ghost">Remove</button></form>
+                </div>
+                <form method="POST" action="?/delete" use:enhance onsubmit={(e) => { if (!confirm(`Remove ${a.address}?`)) e.preventDefault(); }}><input type="hidden" name="id" value={a.id} /><button class="btn sm ghost">Remove</button></form>
                 </div>
                 {#if a.campaignNames.length}<div class="lbl">used by: {a.campaignNames.join(', ')}</div>{/if}
               </div>
@@ -104,5 +98,6 @@
 
 <style>
   .rc { border-left: 3px solid var(--red); padding: 4px 0 4px 12px; font-size: 13px; }
+  .tools { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: space-between; padding-top: 14px; border-top: 1px solid var(--line); }
 </style>
 
