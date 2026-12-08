@@ -24,7 +24,7 @@ const id = z.string().regex(/^[a-f0-9]{24}$/i);
 const requestId = z.string().regex(/^[\w:-]{8,128}$/);
 const page = { after: id.optional(), limit: z.number().int().min(1).max(100).default(50) };
 const key = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/).refine(k => !['email', '__proto__', 'prototype', 'constructor'].includes(k));
-export const mailboxProjection = { address: 1, fromName: 1, kind: 1, status: 1, dailyLimit: 1, timezone: 1, ramp: 1, bouncePausePct: 1, dns: 1, 'sync.lastSyncAt': 1, pausedReason: 1 };
+export const mailboxProjection = { address: 1, fromName: 1, kind: 1, status: 1, dailyLimit: 1, timezone: 1, ramp: 1, dns: 1, 'sync.lastSyncAt': 1, pausedReason: 1 };
 async function paged(db: Db, collection: string, filter: Document, a: any, projection?: Document) {
   const rows = await db.collection(collection).find({ ...filter, ...(a.after ? { _id: { $gt: objectId(a.after) } } : {}) }, { projection }).sort({ _id: 1 }).limit(a.limit + 1).toArray();
   const more = rows.length > a.limit; if (more) rows.pop();
@@ -94,7 +94,7 @@ export function registerControls(db: Db, actor: Actor, register: RegisterTool) {
   register('mailbox_get', 'Read mailbox settings and health without credentials or provider tokens.', 'mailboxes:read', { accountId: id }, false, async a => {
     await mailboxFor(db, actor, a.accountId); return { mailbox: await c.emailAccounts.findOne({ _id: objectId(a.accountId), space: actor.space }, { projection: mailboxProjection }) };
   });
-  register('mailbox_update', 'Update mailbox display name, daily limit, timezone, ramp, bounce threshold or pause/resume state.', 'mailboxes:write', { requestId, accountId: id, patch: z.object({ fromName: z.string().trim().min(1).max(200).optional(), dailyLimit: z.number().int().min(1).max(500).optional(), timezone: z.string().refine(isTimezone).optional(), rampEnabled: z.boolean().optional(), bouncePausePct: z.number().min(0).max(100).optional(), status: z.enum(['active', 'paused']).optional() }).strict() }, true, a => withWorkspaceEdit(db, actor.space, async () => {
+  register('mailbox_update', 'Update mailbox display name, daily limit, timezone, ramp or pause/resume state. Bounces never pause a mailbox.', 'mailboxes:write', { requestId, accountId: id, patch: z.object({ fromName: z.string().trim().min(1).max(200).optional(), dailyLimit: z.number().int().min(1).max(500).optional(), timezone: z.string().refine(isTimezone).optional(), rampEnabled: z.boolean().optional(), status: z.enum(['active', 'paused']).optional() }).strict() }, true, a => withWorkspaceEdit(db, actor.space, async () => {
     await mailboxFor(db, actor, a.accountId);
     const { rampEnabled, ...patch } = a.patch;
     if (rampEnabled !== undefined) patch['ramp.enabled'] = rampEnabled;

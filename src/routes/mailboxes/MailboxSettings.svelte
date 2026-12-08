@@ -3,7 +3,7 @@
   import { onMount, type ComponentProps } from 'svelte';
   import TimezoneSelect from '$lib/ui/TimezoneSelect.svelte';
   import { RAMP_STEP, effectiveDailyLimit, rampReaches } from '$lib/ramp';
-  type Mailbox = { id: string; fromName: string; dailyLimit: number; ramp?: { enabled: boolean; startedAt: string | Date } | null; timezone: string; bouncePausePct: number };
+  type Mailbox = { id: string; fromName: string; dailyLimit: number; ramp?: { enabled: boolean; startedAt: string | Date } | null; timezone: string };
   let { a, zones }: { a: Mailbox; zones: ComponentProps<typeof TimezoneSelect>['zones'] } = $props();
 
   // Every setting of the mailbox in one form with one Save (the `limit` action). The daily-limit line shows what the
@@ -63,11 +63,6 @@
   <div class="opt">
     <div><div class="t">Day starts at midnight in</div><div class="d">The daily count starts again at midnight here. Hedwig took it from the first campaign that used this mailbox.</div></div>
     <div class="ctl tz"><TimezoneSelect {zones} value={a.timezone} required={false} /></div>
-  </div>
-
-  <div class="opt">
-    <div><div class="t">Pause on bounces</div><div class="d">Pauses this mailbox when bounces over the last 7 days reach this share, once there are 20 sends and 2 bounces. 0 = never.</div></div>
-    <div class="ctl"><input class="in num" name="bouncePausePct" type="number" min="0" max="100" step="0.5" value={a.bouncePausePct} /><span class="mute">%</span></div>
   </div>
 
   <div class="ft">

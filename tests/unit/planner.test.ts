@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { nextOpen, spreadSlots, windowFor, windowWords } from '../../src/lib/server/planner';
-import { effectiveDailyLimit, selfPauseReason } from '../../src/lib/server/accounts';
+import { bounceWarning, effectiveDailyLimit } from '../../src/lib/server/accounts';
 
 const lisbon = { timezone: 'Europe/Lisbon', from: '09:00', to: '15:00', days: [1, 2, 3, 4, 5] };
 
@@ -64,13 +64,12 @@ describe('effectiveDailyLimit', () => {
   });
 });
 
-describe('selfPauseReason', () => {
-  it('needs 20 sends and 2 bounces, then the mailbox\'s percentage (5 by default, 0 = never)', () => {
-    expect(selfPauseReason({}, 30, 1)).toBeNull();          // one bounce is never a pattern
-    expect(selfPauseReason({}, 19, 5)).toBeNull();          // not enough volume to judge
-    expect(selfPauseReason({}, 40, 2)).toMatch(/2 bounces on 40 sends in the last 7 days \(5%, the limit is 5%\)/);
-    expect(selfPauseReason({}, 100, 4)).toBeNull();         // 4% < 5%
-    expect(selfPauseReason({ bouncePausePct: 3 }, 100, 4)).toMatch(/the limit is 3%/);
-    expect(selfPauseReason({ bouncePausePct: 0 }, 100, 50)).toBeNull();
+describe('bounceWarning', () => {
+  it('warns above 10% once there are 20 sends and 2 bounces', () => {
+    expect(bounceWarning(30, 1)).toBeNull();          // one bounce is never a pattern
+    expect(bounceWarning(19, 5)).toBeNull();          // not enough volume to judge
+    expect(bounceWarning(37, 2)).toBeNull();          // 5%: the case that used to pause a mailbox
+    expect(bounceWarning(100, 10)).toBeNull();        // exactly 10% is not above it
+    expect(bounceWarning(40, 5)).toBe('5 bounces on 40 sends in the last 7 days (13%). Check the list for bad addresses.');
   });
 });

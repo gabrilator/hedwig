@@ -104,6 +104,9 @@
       {#if data.mailboxProblems?.length && page.url.pathname !== '/mailboxes'}
         <a class="flash err mbanner" href="/mailboxes">{data.mailboxProblems.join(', ')} {data.mailboxProblems.length === 1 ? 'is' : 'are'} disconnected: campaigns do not send from {data.mailboxProblems.length === 1 ? 'it' : 'them'} and replies are not picked up. Reconnect →</a>
       {/if}
+      {#each data.bouncing ?? [] as b (b.address)}
+        <a class="flash err mbanner" href="/mailboxes">{b.address}: {b.text} Sending goes on. →</a>
+      {/each}
       {#each data.pausedCampaigns ?? [] as pc (pc.id)}
         {#if !page.url.pathname.startsWith(`/campaigns/${pc.id}`)}
           <a class="flash err mbanner" href="/campaigns/{pc.id}">{#if pc.mailboxBack}{pc.name} was paused while its mailbox was disconnected. The mailbox works again: resume it →{:else}{pc.name} is paused: none of its mailboxes works, so Hedwig stopped it and cancelled its planned emails. Reconnect a mailbox, then resume it →{/if}</a>

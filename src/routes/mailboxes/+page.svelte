@@ -66,9 +66,10 @@
                 {/if}
               </div>
             </td></tr>
-          {:else if a.pausedReason || a.lastError || (a.dns && a.dns.fixes.length)}
+          {:else if a.pausedReason || a.bounceWarn || a.lastError || (a.dns && a.dns.fixes.length)}
             <tr><td colspan="8" style="font-size:12px" class="mute">
               {#if a.pausedReason}<div class="r">{a.pausedReason}</div>{/if}
+              {#if a.bounceWarn}<div class="r">{a.bounceWarn} Sending goes on.</div>{/if}
               {#if a.lastError}<div class="r">Last sync error: {a.lastError}</div>{/if}
               {#if a.dns}{#each a.dns.fixes as f}<div>· {f}</div>{/each}{/if}
             </td></tr>

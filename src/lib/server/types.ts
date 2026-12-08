@@ -158,8 +158,6 @@ export interface EmailAccountDoc {
   dailyLimit: number;
   /** IANA zone whose midnight resets the daily limit; taken from the first campaign that uses the mailbox, editable under Manage */
   timezone?: string;
-  /** self-pause when bounces reach this share of the last 7 days' sends; 0 = never; unset = 5 */
-  bouncePausePct?: number;
   ramp: { enabled: boolean; startedAt: Date };
   /** sealed JSON: microsoft → { refreshToken, accessToken?, expiresAt? } · imapSmtp → { imapPass, smtpPass } */
   secrets: string;

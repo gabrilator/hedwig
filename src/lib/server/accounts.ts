@@ -64,17 +64,16 @@ export const accountRates7d = (db: Db, accountId: ObjectId, now: Date) => accoun
 
 export function domainOf(address: string): string { return address.split('@')[1]?.toLowerCase() ?? ''; }
 
-export const DEFAULT_BOUNCE_PAUSE_PCT = 5;
+export const BOUNCE_WARN_PCT = 10;
 export const BOUNCE_MIN_SENT = 20;
 export const BOUNCE_MIN_COUNT = 2;
 /**
- * The reason to pause a mailbox after a bounce, or null. Judged over the last 7 days: at least 20 sends and 2 bounces
- * (one bounce is never a pattern), and bounces at or above the mailbox's percentage (5 by default, 0 switches it off).
+ * A warning for the person, never a pause: Hedwig does not stop a mailbox or a campaign because of bounces. Judged over
+ * the last 7 days, once there are 20 sends and 2 bounces (one bounce is never a pattern): above 10%, say so.
  */
-export function selfPauseReason(acc: Pick<EmailAccountDoc, 'bouncePausePct'>, sent: number, bounces: number): string | null {
-  const pct = acc.bouncePausePct ?? DEFAULT_BOUNCE_PAUSE_PCT;
-  if (pct <= 0 || sent < BOUNCE_MIN_SENT || bounces < BOUNCE_MIN_COUNT) return null;
+export function bounceWarning(sent: number, bounces: number): string | null {
+  if (sent < BOUNCE_MIN_SENT || bounces < BOUNCE_MIN_COUNT) return null;
   const rate = bounces / sent;
-  if (rate < pct / 100) return null;
-  return `Paused itself: ${bounces} bounces on ${sent} sends in the last 7 days (${Math.round(rate * 100)}%, the limit is ${pct}%). Check the list, then resume.`;
+  if (rate <= BOUNCE_WARN_PCT / 100) return null;
+  return `${bounces} bounces on ${sent} sends in the last 7 days (${Math.round(rate * 100)}%). Check the list for bad addresses.`;
 }

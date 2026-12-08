@@ -1,12 +1,11 @@
 import { withWorkspaceEdit, OperationError } from './operations';
 import { ObjectId, type Db } from 'mongodb';
 import { cols } from './db';
-import { accountRates, selfPauseReason } from './accounts';
 import { providerFor } from './mail/provider';
 import type { InboundFull, InboundItem } from './mail/types';
 import { escapeHtml, htmlToText, wrapEmailHtml } from './render';
 import { recordEvent } from './stats';
-import { describeFailure, pauseCampaignsWithoutMailbox, recordMailboxFailure, recordMailboxWorking, type Side } from './mailboxHealth';
+import { describeFailure, recordMailboxFailure, recordMailboxWorking, type Side } from './mailboxHealth';
 import { claimInbox, releaseInbox } from './mailboxLeases';
 import { announcementInbox, recordAnnouncementReply } from './announce';
 import type { CampaignDoc, EmailAccountDoc, LeadDoc, MessageDoc } from './types';
@@ -120,12 +119,7 @@ export async function applyBounce(db: Db, account: EmailAccountDoc, lead: LeadDo
   await cancelPending(db, lead._id, 'bounced');
   await c.suppressions.updateOne({ space: lead.space, email: lead.email }, { $setOnInsert: { reason: 'bounce', at: now } }, { upsert: true });
   await recordEvent(db, { space: lead.space, campaignId: lead.campaignId, leadId: lead._id, accountId: account._id, stepIndex: Math.max(0, lead.currentStep - 1), type: 'bounce', at: now });
-  // self-pause: the mailbox's bounce share over the last 7 days (dailyStats, which the event above just fed)
-  const r7 = await accountRates(db, account._id, new Date(), 7);
-  const reason = selfPauseReason(account, r7.sent, r7.bounces);
-  if (reason && (await c.emailAccounts.updateOne({ _id: account._id, status: 'active' }, { $set: { status: 'paused', pausedReason: reason } })).modifiedCount) {
-    await pauseCampaignsWithoutMailbox(db, { accountId: account._id });
-  }
+  // Bounces never pause the mailbox or its campaigns. Above 10% over 7 days the screens warn (accounts.ts, bounceWarning).
 }
 
 export interface SyncCounts { items: number; replies: number; bounces: number; ooo: number; ignored: number; [k: string]: number }

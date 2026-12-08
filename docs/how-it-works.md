@@ -17,8 +17,9 @@ The details behind each screen, and the rules the code keeps.
   across the campaign's mailboxes and pinned to one for the whole sequence.
 - **Replies**: the inbox of every mailbox is read every five minutes. A reply is matched to its lead by conversation id
   (Microsoft), by the Message-ID headers Hedwig put on its own emails, or by the sender's address. Replies stop the
-  sequence; bounces stop it and suppress the address; out-of-office notes are recognised and, by default, ignored. A
-  mailbox pauses itself when bounces reach 5% of a week's sends (editable, or off).
+  sequence; bounces stop it and suppress the address; out-of-office notes are recognised and, by default, ignored.
+  Bounces never pause a mailbox or a campaign: above 10% of a week's sends (once there are 20 sends and 2 bounces) every
+  screen shows a warning, and sending goes on.
 - **Inbox**: every conversation that got an answer, filtered by status, agent label and campaign. Reply from the mailbox
   that holds the thread, threaded on their last message; set the lead's status from the thread.
 - **Reply agent**: each workspace has one agent, "Triage", that reads each reply once with Jev, TypeSafe's classifier, and
