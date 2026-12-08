@@ -26,6 +26,34 @@
   ]);
   const active = (href: string) => page.url.pathname === href || page.url.pathname.startsWith(href + '/');
 
+  // The alerts above every page. Each can be dismissed with its ×: it stays hidden on this browser until its words
+  // change (another mailbox, a new count). The "updated" one is hidden for this page only, so the next update shows.
+  type Banner = { key: string; text: string; href?: string; reload?: boolean };
+  let dismissed = $state<string[]>([]);
+  let updateDismissed = $state(false);
+  const DISMISSED_KEY = 'hedwig-dismissed-alerts';
+  const banners = $derived.by(() => {
+    const out: Banner[] = [];
+    if (updated.current && !updateDismissed) out.push({ key: 'updated', text: 'Hedwig was updated while this page was open. Reload it before you save anything → Reload now', reload: true });
+    const down = data.mailboxProblems ?? [];
+    if (down.length && page.url.pathname !== '/mailboxes') {
+      out.push({ key: `down:${down.join(',')}`, href: '/mailboxes', text: `${down.join(', ')} ${down.length === 1 ? 'is' : 'are'} disconnected: campaigns do not send from ${down.length === 1 ? 'it' : 'them'} and replies are not picked up. Reconnect →` });
+    }
+    for (const b of data.bouncing ?? []) out.push({ key: `bounce:${b.address}:${b.text}`, href: '/mailboxes', text: `${b.address}: ${b.text} Sending goes on. →` });
+    for (const pc of data.pausedCampaigns ?? []) {
+      if (page.url.pathname.startsWith(`/campaigns/${pc.id}`)) continue;
+      out.push({ key: `paused:${pc.id}:${pc.mailboxBack ? 'back' : 'down'}`, href: `/campaigns/${pc.id}`, text: pc.mailboxBack
+        ? `${pc.name} was paused while its mailbox was disconnected. The mailbox works again: resume it →`
+        : `${pc.name} is paused: none of its mailboxes works, so Hedwig stopped it and cancelled its planned emails. Reconnect a mailbox, then resume it →` });
+    }
+    return out.filter((b) => !dismissed.includes(b.key));
+  });
+  function dismiss(key: string) {
+    if (key === 'updated') { updateDismissed = true; return; }
+    dismissed = [...dismissed, key].slice(-100);
+    try { localStorage.setItem(DISMISSED_KEY, JSON.stringify(dismissed)); } catch { /* private mode: hidden for this page only */ }
+  }
+
   // Umami (when UMAMI_WEBSITE_ID is set): page views everywhere; signed-in sessions carry the account id (never the email)
   // so one person's path through the app reads as one; a fresh sign-up is counted once as a "signup" event.
   function umamiReady() {
@@ -46,6 +74,7 @@
 
   onMount(() => {
     readTheme();
+    try { const saved = JSON.parse(localStorage.getItem(DISMISSED_KEY) ?? '[]'); if (Array.isArray(saved)) dismissed = saved.filter((k) => typeof k === 'string'); } catch { /* none kept */ }
     recording = !data.user && !!data.umami?.recorder;
     if (data.umami) {
       if ((window as any).umami) umamiReady();
@@ -98,19 +127,12 @@
         <button class="logo" type="button" onclick={() => { fly(); goto('/campaigns'); }}><Owl size={30} /><span class="word disp">Hedwig</span></button>
         <span class="mtop-r">{#if theme.known}<button class="linkbtn mute" type="button" onclick={toggleTheme}>{theme.light ? 'dark' : 'light'}</button>{/if}<a class="orgsw" href="/team">{data.space?.name} ▾</a></span>
       </div>
-      {#if updated.current}
-        <button class="flash err mbanner upd" type="button" onclick={() => location.reload()}>Hedwig was updated while this page was open. Reload it before you save anything → Reload now</button>
-      {/if}
-      {#if data.mailboxProblems?.length && page.url.pathname !== '/mailboxes'}
-        <a class="flash err mbanner" href="/mailboxes">{data.mailboxProblems.join(', ')} {data.mailboxProblems.length === 1 ? 'is' : 'are'} disconnected: campaigns do not send from {data.mailboxProblems.length === 1 ? 'it' : 'them'} and replies are not picked up. Reconnect →</a>
-      {/if}
-      {#each data.bouncing ?? [] as b (b.address)}
-        <a class="flash err mbanner" href="/mailboxes">{b.address}: {b.text} Sending goes on. →</a>
-      {/each}
-      {#each data.pausedCampaigns ?? [] as pc (pc.id)}
-        {#if !page.url.pathname.startsWith(`/campaigns/${pc.id}`)}
-          <a class="flash err mbanner" href="/campaigns/{pc.id}">{#if pc.mailboxBack}{pc.name} was paused while its mailbox was disconnected. The mailbox works again: resume it →{:else}{pc.name} is paused: none of its mailboxes works, so Hedwig stopped it and cancelled its planned emails. Reconnect a mailbox, then resume it →{/if}</a>
-        {/if}
+      {#each banners as b (b.key)}
+        <div class="bn">
+          {#if b.reload}<button class="flash err mbanner upd" type="button" onclick={() => location.reload()}>{b.text}</button>
+          {:else}<a class="flash err mbanner" href={b.href}>{b.text}</a>{/if}
+          <button class="x" type="button" aria-label="Dismiss this alert" title="Dismiss" onclick={() => dismiss(b.key)}>×</button>
+        </div>
       {/each}
       {@render children()}
     </main>
@@ -124,7 +146,10 @@
 <Flight />
 
 <style>
-  .mbanner { display: block; text-decoration: none; color: inherit; }
+  .mbanner { display: block; text-decoration: none; color: inherit; padding-right: 44px; }
+  .bn { position: relative; }
+  .x { position: absolute; top: 4px; right: 6px; background: none; border: 0; color: inherit; font-size: 20px; line-height: 1; padding: 4px 8px; cursor: pointer; }
+  .x:hover { color: var(--red); }
   .upd { width: 100%; text-align: left; cursor: pointer; font: inherit; font-size: 12px; }
   .rdot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--red); margin-left: 6px; vertical-align: middle; }
 </style>
