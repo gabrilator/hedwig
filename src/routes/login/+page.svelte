@@ -3,7 +3,7 @@
   import Owl from '$lib/ui/Owl.svelte';
   let { form } = $props();
 </script>
-<svelte:head><title>Log in · Hedwig, open source cold email</title></svelte:head>
+<svelte:head><title>Log in · Hedwig, open source AI-powered cold email</title></svelte:head>
 <div class="auth">
   <form class="card" method="POST" use:enhance>
     <Owl size={92} />
