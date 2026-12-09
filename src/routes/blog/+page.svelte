@@ -9,7 +9,7 @@
   const [first, ...rest] = $derived(data.posts);
 </script>
 <svelte:head>
-  <title>Blog · Hedwig</title>
+  <title>Blog · Hedwig, open source cold email</title>
   <meta name="description" content="Guides on cold email, deliverability and outreach from your own mailboxes." />
   <link rel="canonical" href={url} />
   <meta property="og:type" content="website" />

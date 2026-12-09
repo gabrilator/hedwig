@@ -5,7 +5,7 @@
 <h1 align="center">Hedwig</h1>
 
 <p align="center">
-  <b>Your B2B email campaigns, free and simplified.</b><br>
+  <b>Open source cold email: your B2B campaigns, free and simplified.</b><br>
   Email sequences from the mailboxes you already own. You can control Hedwig and analyze your campaigns from Claude Code or Codex.
 </p>
 
