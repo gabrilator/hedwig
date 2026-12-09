@@ -37,14 +37,13 @@
   <input type="hidden" name="id" value={a.id} />
 
   <div class="opt">
-    <div><div class="t">From name</div><div class="d">The name people see next to your address.</div></div>
+    <div><div class="t">From name</div></div>
     <div class="ctl"><input class="in wide" name="fromName" value={a.fromName} required /></div>
   </div>
 
   <div class="opt">
     <div>
-      <div class="t">Daily limit</div>
-      <div class="d">The most this mailbox sends in a day, counting every campaign that uses it.</div>
+      <div class="t">Daily limit <span class="tip" title="Shared by every campaign that uses this mailbox." aria-label="Shared by every campaign that uses this mailbox.">?</span></div>
       <div class="cap" class:ok={!cap.bad && cap.today >= cap.n} class:bad={cap.bad}>
         {#if cap.bad}Type a whole number from 1 to 500.
         {:else if !ramp}Sends up to <b>{cap.n} a day</b>, starting today.
@@ -56,12 +55,12 @@
   </div>
 
   <div class="opt">
-    <div><div class="t">Ramp up slowly</div><div class="d">For a new mailbox: starts at 10 a day and adds 5 each week until it reaches the daily limit.</div></div>
+    <div><div class="t">Ramp up slowly <span class="tip" title="Starts at 10 a day, then 5 more each week up to the daily limit." aria-label="Starts at 10 a day, then 5 more each week up to the daily limit.">?</span></div></div>
     <div class="ctl"><label class="switch"><input type="checkbox" name="ramp" bind:checked={ramp} /> On</label></div>
   </div>
 
   <div class="opt">
-    <div><div class="t">Day starts at midnight in</div><div class="d">The daily count starts again at midnight here. Hedwig took it from the first campaign that used this mailbox.</div></div>
+    <div><div class="t">Day starts at midnight in</div></div>
     <div class="ctl tz"><TimezoneSelect {zones} value={a.timezone} required={false} /></div>
   </div>
 
@@ -83,6 +82,8 @@
   .ft { display: flex; gap: 12px; align-items: center; padding: 14px 4px 4px; border-top: 2px solid var(--bone); }
   .state { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--hot); }
   .state.ok { color: var(--good); }
+  .tip { display: inline-grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; border: 1px solid var(--mute); color: var(--mute); font-size: 10px; font-weight: 600; margin-left: 4px; cursor: help; vertical-align: 1px; }
+  .tip:hover { color: var(--bone); border-color: var(--bone); }
   .switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 12px; }
   .switch input { width: 18px; height: 18px; accent-color: var(--blue); margin: 0; }
   @media (max-width: 860px) { .mg .ctl.tz { width: 100%; } }

@@ -2,7 +2,7 @@ import { fail } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { cols, getDb } from '$lib/server/db';
 import { bool, ctx, num, ownedAccount, plain, str } from '$lib/server/context';
-import { accountCapacity, accountRates7d, bounceWarning, domainOf } from '$lib/server/accounts';
+import { accountCapacity, accountRates7d, domainOf } from '$lib/server/accounts';
 import { enqueue, workerStatus } from '$lib/server/jobs';
 import { masterKeyProblem, microsoftConfigured } from '$lib/server/env';
 import { seal } from '$lib/server/crypto';
@@ -22,7 +22,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
     const u = usage.find((x) => String(x._id) === a._id.toHexString());
     return {
       id: a._id.toHexString(), address: a.address, fromName: a.fromName, kind: a.kind, status: a.status, pausedReason: a.pausedReason ?? null, domain: domainOf(a.address),
-      dailyLimit: a.dailyLimit, ramp: a.ramp, limit: cap.limit, sentToday: cap.sentToday, pending: cap.pending, timezone: a.timezone ?? '', zone: cap.zone, bounceWarn: bounceWarning(r7.sent, r7.bounces), bounceRate7d: r7.bounceRate, replyRate7d: r7.replyRate, sent7d: r7.sent,
+      dailyLimit: a.dailyLimit, ramp: a.ramp, limit: cap.limit, sentToday: cap.sentToday, pending: cap.pending, timezone: a.timezone ?? '', zone: cap.zone, bounceRate7d: r7.bounceRate, replyRate7d: r7.replyRate, sent7d: r7.sent,
       dns: a.dns ?? null, lastSync: a.sync?.lastSyncAt ?? null, lastError: a.sync?.lastError ?? null, campaigns: u?.n ?? 0, campaignNames: u?.names ?? [], host: a.smtp?.host ?? 'Microsoft Graph'
     };
   }));
