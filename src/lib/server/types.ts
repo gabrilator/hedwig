@@ -20,27 +20,7 @@ export interface UserDoc {
   /** set when they clicked "stop these emails" under an admin's one-off email (announce.ts); they get no more of those */
   newsOffAt?: Date;
 }
-/** A blog post, written in Markdown on /admin/blog and served at /blog/{slug}. */
-export interface PostDoc {
-  _id: ObjectId;
-  slug: string;
-  title: string;
-  /** the search-result and social-card summary */
-  description: string;
-  body: string;
-  /** /media/... path of the image on cards and social previews */
-  cover?: string;
-  coverAlt?: string;
-  tags: string[];
-  /** questions answered at the end of the post, also given to search engines as FAQ data */
-  faq: { q: string; a: string }[];
-  status: 'draft' | 'published';
-  author: string;
-  publishedAt?: Date;
-  createdAt: Date;
-  updatedAt: Date;
-}
-/** An image uploaded for the blog, served at /media/{id}.{ext}. Small enough to live in one document. */
+/** An image uploaded before the pages had a repository of their own; still served at /media/{id}.{ext}. */
 export interface MediaDoc {
   _id: ObjectId;
   filename: string;

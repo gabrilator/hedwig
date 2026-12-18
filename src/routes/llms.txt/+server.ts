@@ -1,6 +1,7 @@
 import type { RequestHandler } from './$types';
 import { getDb } from '$lib/server/db';
-import { publishedPosts, siteOrigin } from '$lib/server/blog';
+import { siteOrigin } from '$lib/server/env';
+import { livePages } from '$lib/server/contentPages';
 
 const REPO = 'https://github.com/gabrilator/hedwig';
 
@@ -12,7 +13,7 @@ export const GET: RequestHandler = async ({ url }) => {
   const o = siteOrigin(url.origin);
   let host = o;
   try { host = new URL(o).host; } catch { /* not a URL: show it as it is */ }
-  const posts = await publishedPosts(await getDb(), 500);
+  const { sections, pages } = await livePages(await getDb());
   const lines = [
     '# Hedwig', '',
     '> Hedwig is open source cold email: B2B email sequences sent from the mailboxes you already own (any IMAP/SMTP provider, or Microsoft 365), with every reply read back and labelled. Free, MIT licensed, self-hostable, and run from Claude Code, Codex or any MCP client.', '',
@@ -34,7 +35,7 @@ export const GET: RequestHandler = async ({ url }) => {
     '## Connect from an assistant', '',
     `- Claude Code: \`claude mcp add --transport http hedwig ${o}/mcp\`, then /mcp to sign in`,
     `- Codex: \`codex mcp add hedwig --url ${o}/mcp\`, then \`codex mcp login hedwig\``,
-    ...(posts.length ? ['', '## Blog', '', ...posts.map((p) => `- [${p.title.replace(/[[\]]/g, '')}](${o}/blog/${p.slug}): ${p.description}`)] : []),
+    ...sections.flatMap((s) => ['', `## ${s.title}`, '', ...pages.filter((p) => p.section === s.slug).map((p) => `- [${p.title.replace(/[[\]]/g, '')}](${o}${p.path}): ${p.answer}`)]),
     ''
   ];
   return new Response(lines.join('\n'), { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=3600' } });

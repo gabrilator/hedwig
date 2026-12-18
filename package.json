@@ -21,7 +21,10 @@
     "test": "vitest run",
     "test:unit": "vitest run tests/unit",
     "test:db": "vitest run tests/db",
-    "seed:user": "node --env-file=.env --import tsx scripts/seed-user.ts"
+    "seed:user": "node --env-file=.env --import tsx scripts/seed-user.ts",
+    "content:preview": "tsx scripts/content.ts preview",
+    "content:check": "tsx scripts/content.ts check",
+    "content:mockup": "tsx scripts/content.ts mockup"
   },
   "dependencies": {
     "@agendajs/mongo-backend": "4.0.3",

@@ -6,7 +6,6 @@ import { RESET_PER_HOUR, completePasswordReset, requestPasswordReset, resetTarge
 import { renderSystemEmail } from '../../src/lib/server/emailTemplates';
 import { updateSiteSettings } from '../../src/lib/server/siteSettings';
 import { adminOverview } from '../../src/lib/server/admin';
-import { savePost, saveMedia, setPublished, publishedPosts } from '../../src/lib/server/blog';
 
 let db: Db;
 const stamp = Date.now();
@@ -75,31 +74,5 @@ describe('sign-up sources on /admin', () => {
     const o = await adminOverview(db);
     expect(o.sources.find((s) => s.label === src.label)).toEqual({ label: src.label, n: 2, loggedInAgain: 1 });
     expect(o.rows.find((r) => r.email === `s1${stamp}@example.com`)?.source?.label).toBe(src.label);
-  });
-});
-
-describe('blog', () => {
-  it('saves drafts, refuses a taken address, publishes, and keeps drafts and future posts off the blog', async () => {
-    const base = { slug: '', description: 'd', body: 'b', cover: '', coverAlt: '', tags: 'A, a, b', faq: [{ q: 'q', a: 'a' }, { q: '', a: 'x' }], author: 'Me' };
-    const id = await savePost(db, null, { ...base, title: `Post ${stamp}` });
-    const p = await cols(db).posts.findOne({ _id: id });
-    expect(p).toMatchObject({ slug: `post-${stamp}`, status: 'draft', tags: ['a', 'b'], faq: [{ q: 'q', a: 'a' }] });
-    await expect(savePost(db, null, { ...base, title: 'Other', slug: `post-${stamp}` })).rejects.toThrow(/already uses/);
-    expect((await publishedPosts(db)).some((x) => x._id.equals(id))).toBe(false);
-    await setPublished(db, id, true);
-    expect((await publishedPosts(db)).some((x) => x._id.equals(id))).toBe(true);
-    const future = await savePost(db, null, { ...base, title: `Later ${stamp}`, publishedAt: '2999-01-01' });
-    await setPublished(db, future, true);
-    expect((await publishedPosts(db)).some((x) => x._id.equals(future))).toBe(false);
-    await cols(db).posts.deleteMany({ _id: { $in: [id, future] } });
-  });
-
-  it('accepts real images only', async () => {
-    const png = new File([Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex')], 'chart.png', { type: 'image/png' });
-    const r = await saveMedia(db, png, new ObjectId());
-    expect(r.url).toMatch(/^\/media\/[a-f0-9]{24}\.png$/);
-    await expect(saveMedia(db, new File(['<svg/>'], 'x.svg', { type: 'image/svg+xml' }), new ObjectId())).rejects.toThrow(/Images only/);
-    await expect(saveMedia(db, new File(['not a png'], 'x.png', { type: 'image/png' }), new ObjectId())).rejects.toThrow(/not the image/);
-    await cols(db).media.deleteOne({ _id: new ObjectId(r.url.slice(7, 31)) });
   });
 });

@@ -51,4 +51,6 @@ persona). No company, product, school or domain name is hardwired in the UI, the
 - Plain-language copy in the UI: say what happens, name the thing, no jargon, no vendor names in instructions
   ("add it to the server's environment", not a hosting product's menu path).
 - Never put a real mailbox password in a file or in chat. Users type them into the Emails screen.
+- The public pages (guides) are files in a content repository of their own (`CONTENT_REPO`), copied into MongoDB by the worker
+  (`src/lib/server/contentSync.ts`) and drawn by `src/lib/content/`. Never put a page's text or drawings in this repository.
 - Test fixtures use example domains and generic names, never a real person, company or client.

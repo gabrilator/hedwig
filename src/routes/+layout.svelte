@@ -114,7 +114,7 @@
   {#if data.umami?.recorder}<script defer src={data.umami.recorder} data-website-id={data.umami.id}></script>{/if}
 </svelte:head>
 
-{#if data.user && !page.url.pathname.startsWith('/blog')}
+{#if data.user}
   <div class="app">
     <aside class="side">
       <button class="logo" type="button" onclick={() => { fly(); goto('/campaigns'); }} title="Click her, she flies">

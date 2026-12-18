@@ -6,6 +6,7 @@ import { cols, ensureIndexes, getDb } from '$lib/server/db';
 import { SESSION_COOKIE, SPACE_COOKIE, bootstrap, userForToken } from '$lib/server/auth';
 import { pickSpace, spacesFor } from '$lib/server/scope';
 import { canonicalRedirect, csrfBlocked, isPublicPath } from '$lib/server/host';
+import { isContentPath } from '$lib/server/content';
 import { envOpt, originHost, secureCookies, trackingBase } from '$lib/server/env';
 
 // SvelteKit exposes .env through $env/dynamic/private; the shared server code reads process.env, so mirror it once.
@@ -54,8 +55,8 @@ export const handle: Handle = async ({ event, resolve }) => {
   }
   const p = event.url.pathname;
   if (!user && tracksSource(event.request.method, p, event.request.headers.get('accept'))) recordSource(event);
-  const isPublic = isPublicPath(p);
-  if (!user && !isPublic) redirect(303, `/login?next=${encodeURIComponent(p + event.url.search)}`);
+  // The public pages are known only from the content repository, so they are looked up, not listed in isPublicPath.
+  if (!user && !isPublicPath(p) && !(await isContentPath(db, p))) redirect(303, `/login?next=${encodeURIComponent(p + event.url.search)}`);
   if (user && (p === '/login' || p === '/signup')) redirect(303, '/campaigns');
   const res = await resolve(event);
   const ms = Math.round(performance.now() - started);

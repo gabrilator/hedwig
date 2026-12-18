@@ -20,6 +20,8 @@ import { checkDomainDns, detectProvider } from '../lib/server/dns';
 import { rebuildDailyStats } from '../lib/server/stats';
 import { assignMailboxZones, domainOf } from '../lib/server/accounts';
 import { markCurious } from '../lib/server/curious';
+import { contentRepo } from '../lib/server/content';
+import { syncContent } from '../lib/server/contentSync';
 import { runAnnouncement } from '../lib/server/announce';
 import { ObjectId } from 'mongodb';
 
@@ -122,6 +124,11 @@ async function main() {
     });
   }, { lockLifetime: 15 * 60_000, removeOnComplete: true });
 
+  // The public pages: a newer version of the content repository, when there is one (CONTENT_REPO).
+  agenda.define('content-sync', async () => {
+    await withRun(db, 'content-sync', async () => syncContent(db, WORKER));
+  }, { lockLifetime: 5 * 60_000, concurrency: 1 });
+
   // An admin's one-off email to every account (/admin/announce). One at a time; a second run skips everyone already claimed.
   agenda.define<{ announcementId: string }>('announce', async (job) => {
     await withRun(db, 'announce', async () => runAnnouncement(db, new ObjectId(job.attrs.data.announcementId)));
@@ -146,6 +153,9 @@ async function main() {
   await agenda.every('1 hour', 'stats-verify');
   await agenda.every('0 6 * * *', 'dns-check', {}, { timezone: 'UTC' }); // daily, host-independent; campaigns carry their own zones
   await agenda.every('30 6 * * *', 'curious', {}, { timezone: 'UTC' });
+
+  if (contentRepo()) await agenda.every('5 minutes', 'content-sync');
+  else await c.agendaJobs.deleteMany({ name: 'content-sync' });
 
   const lanes = startLanes(db, WORKER);
   const startedAt = new Date();

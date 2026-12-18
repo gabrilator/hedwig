@@ -1,11 +1,15 @@
 /**
- * The blog's Markdown, rendered the same in the editor's preview and on the public page. A plain subset, no raw HTML:
- * headings, paragraphs, lists, quotes, code, tables, rules, images, links, bold, italic, inline code, and two lines
- * of our own: `::cta` (the help box set on /admin/blog) and `::toc` (the list of sections). The title is the page's
- * only h1, so `#` in a post becomes an h2. The server also runs the result through sanitize-html before serving it.
+ * The Markdown of the public pages (source.ts). A plain subset, no raw HTML: headings, paragraphs, lists, quotes, code,
+ * tables, rules, images, links, bold, italic, inline code, plus what the hand-drawn template needs:
+ *   ==words==                          a highlighter stroke
+ *   ![description](doodle:name "caption")  an SVG from the content repository's doodles/ folder, drawn inline
+ *   ::note text                        a handwritten remark in the margin
+ *   ::hedwig text                      the "How Hedwig does it" box
+ *   ::cta                              the help box from site.json        ::toc   the list of sections
+ * The title is the page's only h1, so `#` becomes an h2. The server also runs the result through sanitize-html.
  */
 export interface Heading { level: number; text: string; id: string }
-export interface Rendered { html: string; headings: Heading[]; words: number; images: { src: string; alt: string }[] }
+export interface Rendered { html: string; headings: Heading[]; words: number; images: { src: string; alt: string }[]; doodles: { name: string; alt: string }[] }
 export interface Cta { title: string; text: string; button: string; href: string }
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -18,6 +22,10 @@ export function safeUrl(u: string): string | null {
   if (/^(https?:\/\/|mailto:|tel:)/i.test(t) || /^\/(?!\/)/.test(t) || t.startsWith('#')) return t;
   return null;
 }
+
+/** Where a doodle goes: swapped for its SVG after the HTML around it has been sanitized. */
+export const doodleSlot = (name: string, alt: string) => `\u0002${name}\u0003${esc(alt)}\u0002`;
+export const DOODLE_SLOT = /\u0002([a-z0-9-]+)\u0003([^\u0002]*)\u0002/g;
 
 function inline(src: string, images: Rendered['images']): string {
   // Code spans first, so their contents are not read as emphasis or links.
@@ -37,6 +45,7 @@ function inline(src: string, images: Rendered['images']): string {
     return `<a href="${esc(href)}"${ext ? ' rel="noopener"' : ''}>${text}</a>`;
   });
   s = s.replace(/(^|[\s(])(https?:\/\/[^\s<]+[^\s<.,;:!?)])/g, (_, pre, url) => `${pre}<a href="${url}" rel="noopener">${url}</a>`);
+  s = s.replace(/==([^=\s](?:[^=]*[^=\s])?)==/g, '<mark>$1</mark>');
   s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/__([^_]+)__/g, '<strong>$1</strong>');
   s = s.replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>').replace(/(^|[^\w_])_([^_\s][^_]*)_(?!\w)/g, '$1<em>$2</em>');
   return s.replace(/\u0000(\d+)\u0000/g, (_, i) => codes[Number(i)]);
@@ -52,11 +61,12 @@ export function renderMarkdown(md: string, opts: { cta?: Cta | null } = {}): Ren
   const out: string[] = [];
   const headings: Heading[] = [];
   const images: Rendered['images'] = [];
+  const doodles: Rendered['doodles'] = [];
   const used = new Set<string>();
   let words = 0;
   let i = 0;
   const count = (t: string) => { words += t.split(/\s+/).filter(Boolean).length; };
-  const isBlockStart = (l: string) => /^(#{1,6}\s|```|>\s?|[-*+]\s|\d+[.)]\s|---+\s*$|\*\*\*+\s*$|::(cta|toc)\b|\|)/.test(l);
+  const isBlockStart = (l: string) => /^(#{1,6}\s|```|>\s?|[-*+]\s|\d+[.)]\s|---+\s*$|\*\*\*+\s*$|::(cta|toc|note|hedwig)\b|\|)/.test(l);
 
   while (i < lines.length) {
     const line = lines[i];
@@ -86,11 +96,19 @@ export function renderMarkdown(md: string, opts: { cta?: Cta | null } = {}): Ren
     if (/^(---+|\*\*\*+)\s*$/.test(line)) { out.push('<hr>'); i++; continue; }
     if (/^::cta\b/.test(line)) { out.push(ctaHtml(opts.cta ?? null)); i++; continue; }
     if (/^::toc\b/.test(line)) { out.push('\u0001TOC\u0001'); i++; continue; }
+    const aside = line.match(/^::(note|hedwig)\s+(.+)$/);
+    if (aside) {
+      count(aside[2]);
+      out.push(aside[1] === 'note'
+        ? `<aside class="note">${inline(aside[2], images)}</aside>`
+        : `<aside class="hedwig"><strong>How Hedwig does it</strong><p>${inline(aside[2], images)}</p></aside>`);
+      i++; continue;
+    }
     if (/^>\s?/.test(line)) {
       const body: string[] = [];
       while (i < lines.length && /^>\s?/.test(lines[i])) body.push(lines[i++].replace(/^>\s?/, ''));
       const inner = renderMarkdown(body.join('\n'), opts);
-      words += inner.words; images.push(...inner.images);
+      words += inner.words; images.push(...inner.images); doodles.push(...inner.doodles);
       out.push(`<blockquote>${inner.html}</blockquote>`);
       continue;
     }
@@ -123,6 +141,12 @@ export function renderMarkdown(md: string, opts: { cta?: Cta | null } = {}): Ren
     while (i < lines.length && lines[i].trim() && (para.length === 0 || !isBlockStart(lines[i]))) para.push(lines[i++]);
     const text = para.join('\n');
     count(text);
+    const doodle = text.trim().match(/^!\[([^\]]*)\]\(doodle:([a-z0-9-]+)(?:\s+"([^"]*)")?\)$/);
+    if (doodle) {
+      doodles.push({ name: doodle[2], alt: doodle[1] });
+      out.push(`<figure class="doodle">${doodleSlot(doodle[2], doodle[1])}${doodle[3] ? `<figcaption>${esc(doodle[3])}</figcaption>` : ''}</figure>`);
+      continue;
+    }
     const only = text.trim().match(/^!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)$/);
     if (only) {
       const img = inline(text.trim(), images);
@@ -132,28 +156,8 @@ export function renderMarkdown(md: string, opts: { cta?: Cta | null } = {}): Ren
 
   const toc = headings.filter((x) => x.level === 2);
   const tocHtml = toc.length ? `<nav class="toc" aria-label="On this page"><strong>On this page</strong><ol>${toc.map((x) => `<li><a href="#${x.id}">${esc(x.text)}</a></li>`).join('')}</ol></nav>` : '';
-  return { html: out.join('\n').replace('\u0001TOC\u0001', tocHtml).replace(/\u0001TOC\u0001/g, ''), headings, words, images };
+  return { html: out.join('\n').replace('\u0001TOC\u0001', tocHtml).replace(/\u0001TOC\u0001/g, ''), headings, words, images, doodles };
 }
 
 /** Rough reading time at 220 words a minute. */
 export const readingMinutes = (words: number) => Math.max(1, Math.round(words / 220));
-
-/** The checks the editor shows next to a post: what helps it show up in search engines and AI answers. */
-export function seoChecks(p: { title: string; description: string; slug: string; body: string; cover?: string; faq: { q: string; a: string }[] }) {
-  const r = renderMarkdown(p.body);
-  const firstPara = p.body.split(/\n\s*\n/).find((b) => b.trim() && !/^(#|!\[|::)/.test(b.trim())) ?? '';
-  const t = p.title.trim().length, d = p.description.trim().length;
-  return [
-    { ok: t >= 20 && t <= 65, label: `Title ${t} characters`, help: 'Between 20 and 65, so search results show it whole.' },
-    { ok: d >= 70 && d <= 160, label: `Summary ${d} characters`, help: 'Between 70 and 160. It is the text under the title in search results.' },
-    { ok: !!p.slug && p.slug.length <= 60, label: 'Short address', help: 'The address after /blog/: a few words with dashes.' },
-    { ok: r.words >= 600, label: `${r.words} words`, help: '600 or more. Longer posts that fully answer one question rank and get quoted more.' },
-    { ok: r.headings.filter((h) => h.level === 2).length >= 2, label: 'Sections', help: 'Two or more ## headings, each one a question or a step people search for.' },
-    { ok: firstPara.split(/\s+/).length >= 25 && firstPara.split(/\s+/).length <= 90, label: 'Direct answer first', help: 'The first paragraph answers the title in 25 to 90 words. AI assistants quote that part.' },
-    { ok: !!p.cover, label: 'Cover image', help: 'Shown on the blog page and when the link is shared.' },
-    { ok: r.images.every((x) => x.alt.trim().length >= 5), label: 'Image descriptions', help: 'Every image has a description in ![description](...).' },
-    { ok: p.faq.length >= 2, label: `${p.faq.length} questions answered`, help: 'Two or more questions at the end. Search engines and AI assistants read them as answers.' },
-    { ok: /\]\(\/(?!media\/)/.test(p.body) || /\]\(https?:\/\//.test(p.body), label: 'Links', help: 'Link to another post or page here, and to a source you rely on.' },
-    { ok: /^::cta\b/m.test(p.body), label: 'Help box in the middle', help: 'A ::cta line where a reader may want help. The box also comes at the end on its own.' }
-  ];
-}

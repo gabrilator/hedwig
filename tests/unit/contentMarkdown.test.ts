@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { renderMarkdown, safeUrl, seoChecks, slugify } from '../../src/lib/blog/markdown';
+import { renderMarkdown, safeUrl, slugify } from '../../src/lib/content/markdown';
 
 const cta = { title: 'Want help?', text: 'Write to me.', button: 'Write', href: 'mailto:help@example.com' };
 
-describe('blog markdown', () => {
+describe('page markdown', () => {
   it('renders the usual blocks, with heading ids and # as h2 (the title is the only h1)', () => {
     const r = renderMarkdown('# Intro\n\nSome **bold** and *it* and `code`.\n\n## Step two\n\n- a\n- b\n\n1. one\n2. two\n\n> quoted\n\n---\n\n```js\nlet x = 1 < 2;\n```');
     expect(r.html).toContain('<h2 id="intro">Intro</h2>');
@@ -53,12 +53,12 @@ describe('blog markdown', () => {
     expect(slugify('Cómo escribir un buen email en frío?')).toBe('como-escribir-un-buen-email-en-frio');
   });
 
-  it('checks what helps a post show up in search and AI answers', () => {
-    const checks = seoChecks({ title: 'Short', description: '', slug: 'short', body: 'Hi', faq: [] });
-    expect(checks.find((c) => c.label.startsWith('Title'))?.ok).toBe(false);
-    const good = seoChecks({ title: 'How to warm up a new mailbox before cold email', description: 'x'.repeat(120), slug: 'warm-up', body: 'word '.repeat(40), cover: '/media/x.png', faq: [{ q: 'a', a: 'b' }, { q: 'c', a: 'd' }] });
-    expect(good.find((c) => c.label.startsWith('Title'))?.ok).toBe(true);
-    expect(good.find((c) => c.label === 'Direct answer first')?.ok).toBe(true);
-    expect(good.find((c) => c.label.includes('questions'))?.ok).toBe(true);
+  it('draws a highlighter stroke, margin notes, the product box and a slot for a doodle', () => {
+    const r = renderMarkdown('A ==working habit==, 1 == 1.\n\n::note Mind *this*.\n\n::hedwig It waits.\n\n![A small staircase](doodle:stairs "Five a week")');
+    expect(r.html).toContain('A <mark>working habit</mark>, 1 == 1.');
+    expect(r.html).toContain('<aside class="note">Mind <em>this</em>.</aside>');
+    expect(r.html).toContain('<aside class="hedwig"><strong>How Hedwig does it</strong><p>It waits.</p></aside>');
+    expect(r.doodles).toEqual([{ name: 'stairs', alt: 'A small staircase' }]);
+    expect(r.html).toContain('<figcaption>Five a week</figcaption>');
   });
 });

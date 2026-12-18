@@ -1,5 +1,5 @@
 import type { RequestHandler } from './$types';
-import { siteOrigin } from '$lib/server/blog';
+import { siteOrigin } from '$lib/server/env';
 
 /** Search engines and AI crawlers may read the public pages; the app, tracking links and admin stay out. */
 export const GET: RequestHandler = ({ url }) => {
