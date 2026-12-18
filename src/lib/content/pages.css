@@ -113,3 +113,6 @@ mark{background:linear-gradient(176deg,transparent 12%,var(--m) 14% 88%,transpar
 }
 @media (prefers-reduced-motion:reduce){.card{transition:none}.card:hover,.go:hover{transform:none}}
 @media print{.bar,.foot,.more,.cta{display:none}}
+/* Dark mode: doodles sit on a light card, so Hedwig keeps dark eyes on a white face. */
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) :is(.doodle,.hero-art){--paper:#FBFBF6;--pen:#2436A8;--hi-o:1;color:#161714;background:#FBFBF6;border-radius:16px;padding:14px}:root:not([data-theme=light]) .doodle figcaption{color:#596050}}
+:root[data-theme=dark] :is(.doodle,.hero-art){--paper:#FBFBF6;--pen:#2436A8;--hi-o:1;color:#161714;background:#FBFBF6;border-radius:16px;padding:14px}:root[data-theme=dark] .doodle figcaption{color:#596050}
