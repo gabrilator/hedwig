@@ -4,7 +4,7 @@ export interface OutboundMail {
   subject: string;
   text: string;
   html: string;
-  /** our own id for this send, put in an X-Hedwig-Send header where the provider allows it */
+  /** our own id for this send: an IMAP/SMTP Message-ID is built from it (no header carries it) */
   sendId: string;
   headers?: Record<string, string>;
 }

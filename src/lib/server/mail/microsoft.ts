@@ -137,8 +137,7 @@ export class MicrosoftProvider implements MailProvider {
     const draft = await this.graph('/me/messages', {
       method: 'POST', stage: 'send',
       body: JSON.stringify({
-        subject: mail.subject, body: { contentType: 'HTML', content: mail.html }, toRecipients: this.recipients(mail),
-        internetMessageHeaders: [{ name: 'X-Hedwig-Send', value: mail.sendId }]
+        subject: mail.subject, body: { contentType: 'HTML', content: mail.html }, toRecipients: this.recipients(mail)
       })
     });
     const ids = { internetMessageId: draft.internetMessageId, conversationId: draft.conversationId, providerMessageId: draft.id };

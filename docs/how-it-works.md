@@ -112,8 +112,12 @@ link if it gets out. An app or an agent can read the same two addresses with a p
 - **Reply agent**: a reply is claimed atomically before Jev is called, so it is labelled once, retried at most twice after a
   failure, and never in parallel; a hard daily cap (`JEV_DAILY_CAP`) stops runaway usage. A status set by hand is final: the classifier skips that lead.
 - **Tracking**: one pixel per email on the tracking host; each person's opens recorded with their time, prefetch discounted.
-  `List-Unsubscribe` and `List-Unsubscribe-Post` headers on every real send from an IMAP/SMTP mailbox, so mail clients show
-  their own unsubscribe link; an optional unsubscribe line per campaign.
+  An optional unsubscribe line per campaign, and an optional `List-Unsubscribe` / `List-Unsubscribe-Post` header pair
+  (off unless the campaign turns it on: it marks an email as a mass mailing) so mail clients show their own unsubscribe
+  button on IMAP/SMTP mailboxes.
+- **What an email carries**: no header names Hedwig. Over SMTP, Hedwig greets the mailbox's server with the mailbox's
+  own domain. A test send is the email a lead would get (same subject, pixel, links and headers), with throwaway tokens
+  that record nothing, so a test in your own inbox shows where real emails land.
 - **Counts**: every number on a screen is a count on the `events` collection, kept in `dailyStats` and re-derived hourly.
 
 Stack: SvelteKit (adapter-node), MongoDB, Agenda for the worker, Luxon for timezones, Nodemailer and ImapFlow for mail,

@@ -1,5 +1,24 @@
-import { describe, expect, it } from 'vitest';
-import { composeRaw, pickSentFolder } from '../../src/lib/server/mail/imapSmtp';
+import { describe, expect, it, vi } from 'vitest';
+import nodemailer from 'nodemailer';
+import { ImapSmtpProvider, composeRaw, pickSentFolder, smtpGreetingName } from '../../src/lib/server/mail/imapSmtp';
+import { seal } from '../../src/lib/server/crypto';
+
+process.env.HEDWIG_MASTER_KEY ||= Buffer.alloc(32, 7).toString('base64');
+
+describe('smtpGreetingName', () => {
+  it('greets the SMTP server with the mailbox domain, never a loopback address', () => {
+    expect(smtpGreetingName('Ana@Example.COM')).toBe('example.com');
+    expect(smtpGreetingName('ana@mail.example.org')).toBe('mail.example.org');
+    expect(smtpGreetingName('not-an-address')).toBe('localhost');
+  });
+  it('hands that name to the SMTP connection (nodemailer sends options.name in EHLO)', () => {
+    const spy = vi.spyOn(nodemailer, 'createTransport');
+    const p = new ImapSmtpProvider({} as any, { address: 'me@Example.com', smtp: { host: 'smtp.example.com', port: 587, secure: false, user: 'u' }, secrets: seal({ imapPass: 'x', smtpPass: 'x' }) } as any);
+    (p as any).transporter().close();
+    expect((spy.mock.calls.at(-1)![0] as any).name).toBe('example.com');
+    spy.mockRestore();
+  });
+});
 
 const account = { address: 'me@example.com', fromName: 'Alex "the" Sender' };
 
@@ -16,7 +35,7 @@ describe('composeRaw', () => {
     expect(raw).toMatch(/^To: Ana <lead@example\.org>$/m);
     expect(raw).toMatch(/^List-Unsubscribe: <https:\/\/t\.example\.com\/u\/tok>$/m);
     expect(raw).toMatch(/^List-Unsubscribe-Post: List-Unsubscribe=One-Click$/m);
-    expect(raw).toMatch(/^X-Hedwig-Send: abc$/m);
+    expect(raw).not.toMatch(/^X-Hedwig/im);
     expect(raw).toContain('plain');
     expect(raw).toContain('<p>html</p>');
   });

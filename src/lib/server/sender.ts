@@ -12,6 +12,7 @@ import { claimSend, releaseSend } from './mailboxLeases';
 import { escapeHtml, htmlToText, looksLikeHtml, renderTemplate, textToHtml, wrapEmailHtml } from './render';
 import { recordEvent } from './stats';
 import { pixelUrl, unsubUrl } from './tracking';
+import { randomToken } from './crypto';
 import type { CampaignDoc, EmailAccountDoc, LeadDoc, SendDoc } from './types';
 
 export interface BuiltMail { subject: string; text: string; html: string; missing: string[]; headers?: Record<string, string> }
@@ -60,7 +61,7 @@ export function buildStepMail(campaign: CampaignDoc, stepIndex: number, lead: Pi
   }
   let html = wrapEmailHtml(inner);
   if (campaign.openTracking && send) html += `<img src="${pixelUrl(send.tokens.open)}" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0">`;
-  return { subject: subj.text, text, html, missing: [...subj.missing, ...missing], headers: send ? unsubscribeHeaders(send.tokens.unsub) : undefined };
+  return { subject: subj.text, text, html, missing: [...subj.missing, ...missing], headers: send && campaign.unsubscribeHeader === true ? unsubscribeHeaders(send.tokens.unsub) : undefined };
 }
 
 export interface SenderCounts { sent: number; failed: number; skipped: number; [k: string]: number }
@@ -246,10 +247,16 @@ export const SAMPLE_VARS: Record<string, string> = {
   firstName: 'Alex', contactPerson: 'Alex Morgan', companyName: 'Example Ltd', company: 'Example Ltd', city: 'Lisbon', province: 'Lisbon', contactRole: 'Head of operations', website: 'https://example.com'
 };
 
-export async function sendTest(db: Db, campaign: CampaignDoc, stepIndex: number, account: EmailAccountDoc, to: string, sample?: Pick<LeadDoc, 'vars' | 'email' | 'thread'>, sendId = `test-${new ObjectId().toHexString()}`) {
+/**
+ * A test is the email a lead would get, byte for byte in shape: same subject (no "[TEST]"), same recipient name, same
+ * pixel and unsubscribe links and headers, a Message-ID shaped like a real one. Only the tokens are throwaway ones that
+ * match no send, so opening or unsubscribing from a test records nothing. That way a test in your own inbox shows where
+ * the real emails land.
+ */
+export async function sendTest(db: Db, campaign: CampaignDoc, stepIndex: number, account: EmailAccountDoc, to: string, sample?: Pick<LeadDoc, 'vars' | 'email' | 'thread'>, sendId = new ObjectId().toHexString()) {
   const lead = sample ?? { vars: SAMPLE_VARS, email: to, thread: undefined };
-  const built = buildStepMail(campaign, stepIndex, lead, null);
-  const subject = `[TEST] ${built.subject}`;
+  const built = buildStepMail(campaign, stepIndex, lead, { tokens: { open: randomToken(18), unsub: randomToken(18) } });
+  const subject = built.subject;
   const _id = new ObjectId();
   await withWorkspaceEdit(db, campaign.space, async () => {
     if (!await cols(db).campaigns.findOne({ _id: campaign._id, space: campaign.space }) || !await cols(db).emailAccounts.findOne({ _id: account._id, space: campaign.space, status: 'active' })) throw new OperationError('not_found', 'Campaign or active mailbox no longer exists.');
@@ -259,7 +266,7 @@ export async function sendTest(db: Db, campaign: CampaignDoc, stepIndex: number,
     });
   });
   try {
-    const info = await providerFor(db, account).send({ to, subject, text: built.text, html: built.html, sendId }, stepIndex > 0 ? sample?.thread : undefined,
+    const info = await providerFor(db, account).send({ to, toName: lead.vars.contactPerson ?? lead.vars.firstName, subject, text: built.text, html: built.html, sendId, headers: built.headers }, stepIndex > 0 ? sample?.thread : undefined,
       async ids => { await cols(db).messages.updateOne({ _id }, { $set: { internetMessageId: ids.internetMessageId, conversationId: ids.conversationId } }); });
     await cols(db).messages.updateOne({ _id }, { $set: { status: 'sent', internetMessageId: info.internetMessageId, conversationId: info.conversationId } });
     return { info, built };

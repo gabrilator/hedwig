@@ -44,7 +44,7 @@ const rawActions: Actions = {
     const set = {
       name: str(fd, 'name') || campaign.name, accountIds: valid.map((a) => a._id), stopOnReply: bool(fd, 'stopOnReply'), oooStops: bool(fd, 'oooStops'),
       openTracking: bool(fd, 'openTracking'), dailyLimit: Math.max(1, num(fd, 'dailyLimit', campaign.dailyLimit)), testRecipient: str(fd, 'testRecipient'),
-      unsubscribeLine: str(fd, 'unsubscribeLine'), updatedAt: new Date()
+      unsubscribeLine: str(fd, 'unsubscribeLine'), unsubscribeHeader: bool(fd, 'unsubscribeHeader'), updatedAt: new Date()
     };
     await cols(db).campaigns.updateOne({ _id: campaign._id }, { $set: set });
     // What was stored, said back on the page next to the button.

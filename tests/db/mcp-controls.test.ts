@@ -8,6 +8,7 @@ import { SCOPES, actorForGrant, registerClient, validateAuthorization } from '..
 import { sha256 } from '../../src/lib/server/crypto';
 import { acceptInvite, inviteForToken } from '../../src/lib/server/team';
 import { newCampaign } from '../../src/lib/server/campaigns';
+import { recordOpen } from '../../src/lib/server/tracking';
 import { createTable, upsertRows } from '../../src/lib/server/research';
 import { pkcePair } from '../../src/lib/server/crypto';
 import type { Actor } from '../../src/lib/server/operations';
@@ -78,6 +79,11 @@ describe('MCP control workflow', () => {
     const client = await connect(), f = await fixture(), a = { requestId: 'test-whole-sequence', campaignId: f.campaignId, accountId: f.accountId.toHexString(), to: 'test@example.com', leadId: f.leadId.toHexString() };
     const r = await call(client, 'campaign_test', a); expect(r.complete).toBe(true); expect(send).toHaveBeenCalledTimes(2);
     expect(send.mock.calls[0][0].to).toBe('test@example.com'); expect(send.mock.calls[0][1]).toBeUndefined();
+    // A test is the email a lead gets: same subject and name, a real-looking id, the pixel, and no header unless turned on.
+    const mail = send.mock.calls[0][0];
+    expect(mail.subject).toBe('Hello Alex'); expect(mail.toName).toBe('Alex'); expect(mail.sendId).toMatch(/^[a-f0-9]{24}$/); expect(mail.headers).toBeUndefined();
+    const pixel = mail.html.match(/\/t\/o\/([\w-]+)\.gif/); expect(pixel).not.toBeNull();
+    expect(await recordOpen(db, pixel[1], {})).toBe(false); // its token matches no send: opening a test counts nothing
     expect(send.mock.calls[1][1].internetMessageId).toBe(r.results[0].internetMessageId);
     expect((await cols(db).leads.findOne({ _id: f.leadId }))?.currentStep).toBe(0);
     expect((await call(client, 'campaign_test', a)).results).toEqual(r.results); expect(send).toHaveBeenCalledTimes(2);

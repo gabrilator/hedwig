@@ -72,19 +72,30 @@ export function pickSentFolder(boxes: { path: string; name?: string; specialUse?
 
 /**
  * The exact bytes that go out: built once, sent over SMTP as-is, then appended to the Sent folder as-is. Our own
- * Message-ID (the thread key for replies), In-Reply-To/References for follow-ups, and the caller's headers (List-Unsubscribe).
+ * Message-ID (the thread key for replies), In-Reply-To/References for follow-ups, and the caller's headers (List-Unsubscribe
+ * when the campaign asks for it). No header names Hedwig: an email from Hedwig looks like one from any mail program.
  */
 export async function composeRaw(account: Pick<EmailAccountDoc, 'address' | 'fromName'>, mail: OutboundMail, messageId: string, thread?: ThreadRef): Promise<Buffer> {
   const from = `"${account.fromName.replace(/"/g, '')}" <${account.address}>`;
   const composer = new MailComposer({
     from, to: mail.toName ? { name: mail.toName, address: mail.to } : mail.to, subject: mail.subject, text: mail.text, html: mail.html,
     messageId, inReplyTo: thread?.internetMessageId, references: thread ? [thread.internetMessageId] : undefined, date: new Date(),
-    headers: { 'X-Hedwig-Send': mail.sendId, ...(mail.headers ?? {}) }
+    headers: { ...(mail.headers ?? {}) }
   });
   return composer.compile().build();
 }
 
 type Transport = nodemailer.Transporter<any, any>;
+
+/**
+ * The name Hedwig gives when it greets the mailbox's SMTP server (EHLO), which that server writes into the first Received
+ * header every recipient sees. Left unset, nodemailer uses the machine's hostname, and a container's hostname has no dot,
+ * so it fell back to "[127.0.0.1]": a loopback address next to a datacenter IP, which reads like a script, not a mail
+ * program. The mailbox's own domain is a real name that belongs to the sender.
+ */
+export function smtpGreetingName(address: string): string {
+  return (address.split('@')[1] ?? '').trim().toLowerCase() || 'localhost';
+}
 
 /** Which step an SMTP error happened in: nodemailer names the command that was running ('CONN' while connecting). */
 export function smtpStage(e: any): MailStage {
@@ -148,6 +159,7 @@ export class ImapSmtpProvider implements MailProvider {
     const implicitTls = smtpImplicitTls(s.port, s.secure);
     return nodemailer.createTransport({
       host: s.host, port: s.port, secure: implicitTls, requireTLS: !implicitTls, auth: { user: s.user, pass: this.secrets().smtpPass },
+      name: smtpGreetingName(this.account.address),
       connectionTimeout: MAIL_TIMEOUTS.connect, greetingTimeout: MAIL_TIMEOUTS.greeting, socketTimeout: MAIL_TIMEOUTS.smtpIdle,
       ...(pool ? { pool: true, maxConnections: 1, maxMessages: 100 } : {})
     } as any) as Transport;

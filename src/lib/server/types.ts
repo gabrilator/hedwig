@@ -218,6 +218,12 @@ export interface CampaignDoc {
   openTracking: boolean;
   testRecipient: string;
   unsubscribeLine: string;
+  /**
+   * true: every real send carries the List-Unsubscribe and List-Unsubscribe-Post headers (mail clients show their own
+   * unsubscribe button). Off unless the owner turns it on: the headers mark an email as a mass mailing, and only bulk
+   * senders (thousands a day) are asked for them. Missing means off.
+   */
+  unsubscribeHeader?: boolean;
   /** agentOff = no agent on this campaign; otherwise the space's agent (Triage) reads its replies */
   agentOff?: boolean;
   /** legacy: a custom agent and rules for Gemini drafts, from before 2026-11; ignored */

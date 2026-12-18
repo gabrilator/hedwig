@@ -52,8 +52,9 @@ export async function testCampaign(db: Db, actor: Actor, a: { campaignId: string
   const results = [];
   for (const i of indexes) {
     try {
-      const r = await sendTest(db, campaign, i, account, a.to, sample, `mcp-test-${sha256(`${actor.space}:${actor.userId}:${a.requestId}:${i}`)}`);
-      results.push({ step: i + 1, status: 'sent', from: account.address, to: a.to, subject: `[TEST] ${r.built.subject}`, ...r.info });
+      // 24 hex characters, like a real send's id, so the test's Message-ID looks like a real one.
+      const r = await sendTest(db, campaign, i, account, a.to, sample, sha256(`${actor.space}:${actor.userId}:${a.requestId}:${i}`).slice(0, 24));
+      results.push({ step: i + 1, status: 'sent', from: account.address, to: a.to, subject: r.built.subject, ...r.info });
       sample.thread = { internetMessageId: r.info.internetMessageId, conversationId: r.info.conversationId, subject: sample.thread?.subject ?? r.built.subject };
     } catch {
       results.push({ step: i + 1, status: 'uncertain', from: account.address, to: a.to, detail: 'The provider or logging failed. Check the mailbox before another attempt; remaining steps were not sent.' });

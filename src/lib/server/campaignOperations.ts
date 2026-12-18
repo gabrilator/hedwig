@@ -20,7 +20,7 @@ export const campaignPatch = z.object({
   name: z.string().trim().min(1).max(200).optional(),
   steps: z.array(z.object({ subject: z.string().max(1000).nullable(), body: z.string().max(50000), delayDays: z.number().int().min(0).max(90) })).min(1).max(12).optional(),
   schedule: scheduleInput.optional(), accountIds: z.array(z.string().regex(/^[a-f0-9]{24}$/i)).max(30).optional(),
-  dailyLimit: z.number().int().min(1).max(10000).optional(), stopOnReply: z.boolean().optional(), oooStops: z.boolean().optional(), openTracking: z.boolean().optional(), unsubscribeLine: z.string().max(1000).optional(),
+  dailyLimit: z.number().int().min(1).max(10000).optional(), stopOnReply: z.boolean().optional(), oooStops: z.boolean().optional(), openTracking: z.boolean().optional(), unsubscribeLine: z.string().max(1000).optional(), unsubscribeHeader: z.boolean().optional(),
   testRecipient: z.union([z.string().email(), z.literal('')]).optional(),
   agentOff: z.boolean().optional()
 }).strict();

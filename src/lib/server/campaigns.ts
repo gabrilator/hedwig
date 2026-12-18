@@ -20,7 +20,7 @@ export function newCampaign(space: SpaceKey, ownerUserId: ObjectId, name: string
   return {
     space, ownerUserId, name: name.trim() || 'Untitled campaign', status: 'draft', schedule: defaultSchedule(timezone),
     steps: [{ subject: '', body: '', delayDays: 0 }], accountIds: [], dailyLimit: 30, stopOnReply: true, oooStops: false,
-    openTracking: true, testRecipient, unsubscribeLine: DEFAULT_UNSUBSCRIBE_LINE,
+    openTracking: true, testRecipient, unsubscribeLine: DEFAULT_UNSUBSCRIBE_LINE, unsubscribeHeader: false,
     createdAt: now, updatedAt: now
   };
 }

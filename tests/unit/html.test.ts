@@ -52,15 +52,23 @@ describe('excel + column mapping', () => {
 
 describe('unsubscribe', async () => {
   const { unsubscribeHeaders } = await import('../../src/lib/server/sender');
-  it('puts nothing visible in the email when the line is empty, and always sets the List-Unsubscribe headers on a real send', () => {
+  it('puts nothing visible in the email when the line is empty, and adds the List-Unsubscribe headers only when the campaign turns them on', () => {
     const campaign: any = { steps: [{ subject: 'Hi', body: 'Hello', delayDays: 0 }], unsubscribeLine: '', openTracking: false };
-    const b = buildStepMail(campaign, 0, { vars: {}, email: 'x@y.es' }, { tokens: { open: 'o', unsub: 'tok123' } });
+    const send = { tokens: { open: 'o', unsub: 'tok123' } };
+    const b = buildStepMail(campaign, 0, { vars: {}, email: 'x@y.es' }, send);
     expect(b.text).toBe('Hello');
     expect(b.html).not.toContain('/u/');
-    expect(b.headers).toEqual(unsubscribeHeaders('tok123'));
-    expect(b.headers!['List-Unsubscribe']).toMatch(/^<https?:\/\/.+\/u\/tok123>$/);
-    expect(b.headers!['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
-    expect(buildStepMail(campaign, 0, { vars: {}, email: 'x@y.es' }, null).headers).toBeUndefined();
+    expect(b.headers).toBeUndefined(); // missing = off, as on every campaign made before the setting existed
+    expect(buildStepMail({ ...campaign, unsubscribeHeader: false }, 0, { vars: {}, email: 'x@y.es' }, send).headers).toBeUndefined();
+    const on = buildStepMail({ ...campaign, unsubscribeHeader: true }, 0, { vars: {}, email: 'x@y.es' }, send);
+    expect(on.headers).toEqual(unsubscribeHeaders('tok123'));
+    expect(on.headers!['List-Unsubscribe']).toMatch(/^<https?:\/\/.+\/u\/tok123>$/);
+    expect(on.headers!['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
+    expect(buildStepMail({ ...campaign, unsubscribeHeader: true }, 0, { vars: {}, email: 'x@y.es' }, null).headers).toBeUndefined();
+  });
+  it('starts new campaigns with the header off', async () => {
+    const { newCampaign } = await import('../../src/lib/server/campaigns');
+    expect(newCampaign('user:x', new ObjectId(), 'C', 'me@example.com', 'Europe/Lisbon').unsubscribeHeader).toBe(false);
   });
   it('links the words in [brackets] to the person\'s own unsubscribe page, in plain and HTML bodies alike', async () => {
     const { DEFAULT_UNSUBSCRIBE_LINE } = await import('../../src/lib/server/campaigns');
