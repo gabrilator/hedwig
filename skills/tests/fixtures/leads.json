@@ -1,0 +1,190 @@
+[
+ {
+  "company": "Seven Signals Bakery",
+  "domain": "bakery.example.com",
+  "signals": {
+   "trigger": {
+    "value": "Hiring a second baker",
+    "source": "https://example.com/bakery/jobs",
+    "date": "2026-12-01"
+   },
+   "icp_fit": {
+    "value": "12 staff, two shops in the city",
+    "source": "https://example.com/bakery/about"
+   },
+   "decision_maker": {
+    "value": "Ana Example, owner",
+    "source": "https://example.com/bakery/team"
+   },
+   "pain": {
+    "value": "Reviews say online orders get lost",
+    "source": "https://example.com/bakery/reviews"
+   },
+   "reachable": {
+    "value": "ana@bakery.example.com verified",
+    "source": "https://example.com/verifier/ana"
+   },
+   "recent_activity": {
+    "value": "Posted the winter menu",
+    "source": "https://example.com/bakery/news",
+    "date": "2026-12-10"
+   },
+   "connection": {
+    "value": "Same city business association",
+    "source": "https://example.com/association/members"
+   }
+  }
+ },
+ {
+  "company": "Two Signals Studio",
+  "domain": "studio.example.com",
+  "signals": {
+   "trigger": {
+    "value": "New website launched",
+    "source": "https://example.com/studio/news",
+    "date": "2026-11-20"
+   },
+   "icp_fit": {
+    "value": "Design studio, 8 people",
+    "source": "https://example.com/studio/about"
+   }
+  }
+ },
+ {
+  "company": "Three Signals Dental",
+  "domain": "dental.example.com",
+  "signals": {
+   "trigger": {
+    "value": "Opened a second clinic",
+    "source": "https://example.com/dental/news",
+    "date": "2026-11-02"
+   },
+   "icp_fit": {
+    "value": "Dental clinic, 20 staff",
+    "source": "https://example.com/dental/about"
+   },
+   "decision_maker": {
+    "value": "Sam Example, practice manager",
+    "source": "https://example.com/dental/team"
+   }
+  }
+ },
+ {
+  "company": "No Links Agency",
+  "domain": "agency.example.com",
+  "signals": {
+   "trigger": {
+    "value": "Hiring",
+    "source": "",
+    "date": "2026-12-01"
+   },
+   "icp_fit": {
+    "value": "Agency",
+    "source": "not a link"
+   },
+   "pain": {
+    "value": "Slow site",
+    "source": "agency.example.com/home"
+   }
+  }
+ },
+ {
+  "company": "Old News Gym",
+  "domain": "gym.example.com",
+  "signals": {
+   "trigger": {
+    "value": "Opened in March",
+    "source": "https://example.com/gym/news",
+    "date": "2026-03-01"
+   },
+   "icp_fit": {
+    "value": "Gym, 15 staff",
+    "source": "https://example.com/gym/about"
+   },
+   "decision_maker": {
+    "value": "Lee Example, owner",
+    "source": "https://example.com/gym/team"
+   },
+   "pain": {
+    "value": "Booking page broken",
+    "source": "https://example.com/gym/book"
+   }
+  }
+ },
+ {
+  "company": "Guessing Garage",
+  "domain": "garage.example.com",
+  "signals": {
+   "trigger": {
+    "value": "Hiring a mechanic",
+    "source": "https://example.com/garage/jobs",
+    "date": "2026-12-05"
+   },
+   "icp_fit": {
+    "value": "Probably 10 staff",
+    "source": "https://example.com/garage/about",
+    "origin": "inferred"
+   },
+   "pain": {
+    "value": "Phone bookings only, likely missed calls",
+    "source": "https://example.com/garage/contact",
+    "origin": "inferred"
+   },
+   "decision_maker": {
+    "value": "Kim Example, owner",
+    "source": "https://example.com/garage/team"
+   }
+  }
+ },
+ {
+  "company": "Current Customer Ltd",
+  "domain": "customer.example.com",
+  "exclude": "already a customer",
+  "signals": {
+   "trigger": {
+    "value": "Hiring",
+    "source": "https://example.com/customer/jobs",
+    "date": "2026-12-01"
+   },
+   "icp_fit": {
+    "value": "Fits",
+    "source": "https://example.com/customer/about"
+   },
+   "decision_maker": {
+    "value": "Jo Example, CEO",
+    "source": "https://example.com/customer/team"
+   }
+  }
+ },
+ {
+  "company": "No Trigger Co",
+  "domain": "notrigger.example.com",
+  "signals": {
+   "icp_fit": {
+    "value": "Fits the ICP",
+    "source": "https://example.com/notrigger/about"
+   },
+   "decision_maker": {
+    "value": "Ray Example, COO",
+    "source": "https://example.com/notrigger/team"
+   },
+   "pain": {
+    "value": "Complains about manual invoicing",
+    "source": "https://example.com/notrigger/blog"
+   },
+   "reachable": {
+    "value": "ray@notrigger.example.com verified",
+    "source": "https://example.com/verifier/ray"
+   },
+   "recent_activity": {
+    "value": "Posted last week",
+    "source": "https://example.com/notrigger/news",
+    "date": "2026-12-11"
+   },
+   "connection": {
+    "value": "Uses the same tool",
+    "source": "https://example.com/notrigger/stack"
+   }
+  }
+ }
+]

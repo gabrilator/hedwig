@@ -1,0 +1,23 @@
+[
+ {
+  "companyName": "Example Bakery",
+  "website": "https://www.bakery.example.com",
+  "trigger": "Hiring a baker",
+  "triggerSource": "https://example.com/bakery/jobs",
+  "triggerDate": "2026-12-01",
+  "firstName": "Ana",
+  "email": "ana@bakery.example.com",
+  "role": "Owner",
+  "roleSource": "https://example.com/bakery/team"
+ },
+ {
+  "companyName": "Example Dental",
+  "website": "dental.example.com",
+  "trigger": "Second clinic",
+  "sources": {
+   "trigger": "https://example.com/dental/news"
+  },
+  "origin": "inferred",
+  "notes": "guess: size from photos"
+ }
+]

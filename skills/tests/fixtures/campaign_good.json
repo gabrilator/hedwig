@@ -1,0 +1,55 @@
+{
+ "mainDomain": "example.com",
+ "mailboxes": [
+  {
+   "address": "sam@getexample.com",
+   "dailyLimit": 30,
+   "rampEnabled": true,
+   "ageDays": 10
+  },
+  {
+   "address": "lee@getexample.com",
+   "dailyLimit": 25,
+   "ageDays": 60
+  }
+ ],
+ "dns": {
+  "spf": true,
+  "dkim": true,
+  "dmarc": true
+ },
+ "list": {
+  "verified": true,
+  "bounceRate": 0.012
+ },
+ "stopOnReply": true,
+ "steps": [
+  {
+   "subject": "bookings at {{companyName}}",
+   "body": "Hi {{firstName}},\n\n{{openingLine}} Usually that means the phone rings more than anyone can answer.\n\nWe help small teams take bookings online so nothing gets lost. Would it help to see how one bakery does it?\n\nSam\n\nIf this isn't for you, reply no and I won't write again.",
+   "delayDays": 0
+  },
+  {
+   "subject": "",
+   "body": "Hi {{firstName}}, one number: the bakery cut missed orders by half in a month. Worth a look?\n\nReply no and I won't write again.",
+   "delayDays": 3
+  },
+  {
+   "subject": "",
+   "body": "Should I stop writing about this, {{firstName}}? Reply no and I won't write again.",
+   "delayDays": 5
+  }
+ ],
+ "leads": [
+  {
+   "firstName": "Ana",
+   "companyName": "Example Bakery",
+   "openingLine": "Saw you're hiring a second baker."
+  },
+  {
+   "firstName": "Mo",
+   "companyName": "Example Cafe",
+   "openingLine": "Saw the new shop on the high street."
+  }
+ ]
+}

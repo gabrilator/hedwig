@@ -1,0 +1,45 @@
+{
+ "from": "2026-11-01",
+ "to": "2026-12-18",
+ "totals": {
+  "sent": 650,
+  "opens": 0,
+  "uniqueOpens": 0,
+  "replies": 6,
+  "bounces": 40,
+  "ooo": 0,
+  "unsubscribes": 6
+ },
+ "byStep": [
+  {
+   "key": 0,
+   "sent": 300,
+   "opens": 0,
+   "uniqueOpens": 0,
+   "replies": 2,
+   "bounces": 25,
+   "ooo": 0,
+   "unsubscribes": 1
+  },
+  {
+   "key": 1,
+   "sent": 200,
+   "opens": 0,
+   "uniqueOpens": 0,
+   "replies": 4,
+   "bounces": 5,
+   "ooo": 0,
+   "unsubscribes": 5
+  },
+  {
+   "key": 2,
+   "sent": 150,
+   "opens": 0,
+   "uniqueOpens": 0,
+   "replies": 0,
+   "bounces": 2,
+   "ooo": 0,
+   "unsubscribes": 0
+  }
+ ]
+}

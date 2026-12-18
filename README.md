@@ -122,6 +122,12 @@ through the agent. More in [docs/mcp.md](docs/mcp.md).
 
 </details>
 
+## Free skills: cold email start to finish
+
+[`skills/`](skills/) holds seven Agent Skills that run a whole campaign with Hedwig: `hw-cold-email` asks what you
+already have and runs `hw-mailbox`, `hw-finder`, `hw-rating`, `hw-plan`, `hw-rules` and `hw-replies` from the first
+missing step. They use Hedwig's own limits, and `python3 -m unittest discover -s skills/tests` keeps them in step with the app.
+
 ## Ideas
 
 - Write to 200 agencies from three mailboxes, a few dozen a day each, so none of them gets flagged.

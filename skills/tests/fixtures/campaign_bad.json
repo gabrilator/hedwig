@@ -1,0 +1,41 @@
+{
+ "mainDomain": "example.com",
+ "mailboxes": [
+  {
+   "address": "sam@example.com",
+   "dailyLimit": 80,
+   "rampEnabled": false,
+   "ageDays": 3
+  }
+ ],
+ "dns": {
+  "spf": true,
+  "dkim": false,
+  "dmarc": true
+ },
+ "list": {
+  "verified": false,
+  "bounceRate": 0.05
+ },
+ "stopOnReply": true,
+ "steps": [
+  {
+   "subject": "ACT NOW FOR YOUR FREE AUDIT",
+   "body": "Hi {{firstName}}, word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word click here https://example.com/a https://example.com/b",
+   "delayDays": 0
+  },
+  {
+   "subject": "",
+   "body": "Bumping this.",
+   "delayDays": 1
+  }
+ ],
+ "leads": [
+  {
+   "firstName": "Ana"
+  },
+  {
+   "firstName": ""
+  }
+ ]
+}

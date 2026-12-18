@@ -1,0 +1,10 @@
+{
+ "txt": {
+  "getexample.com": [
+   "v=spf1 include:_spf.google.com"
+  ],
+  "_dmarc.getexample.com": [
+   "v=DMARC1; rua=mailto:x@getexample.com"
+  ]
+ }
+}

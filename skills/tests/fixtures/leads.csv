@@ -1,0 +1,3 @@
+company,domain,signal_trigger,source_trigger,date_trigger,signal_icp_fit,source_icp_fit,signal_decision_maker,source_decision_maker
+Csv Cafe,cafe.example.com,Hiring a barista,https://example.com/cafe/jobs,2026-12-12,Cafe with 3 shops,https://example.com/cafe/about,Mo Example (owner),https://example.com/cafe/team
+Csv Shop,shop.example.com,,,,Small shop,https://example.com/shop/about,,

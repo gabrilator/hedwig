@@ -1,0 +1,20 @@
+{
+ "rows": [
+  {
+   "companyName": "Bad One",
+   "website": "https://one.example.com",
+   "trigger": "Hiring",
+   "triggerDate": "Dec 1"
+  },
+  {
+   "companyName": "Bad Two",
+   "website": "https://www.one.example.com/about",
+   "firstName": "Pat",
+   "origin": "inferred"
+  },
+  {
+   "companyName": "Bad Three",
+   "website": ""
+  }
+ ]
+}
