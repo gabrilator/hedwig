@@ -2,7 +2,7 @@ import { MongoClient, type Db } from 'mongodb';
 import { env } from './env';
 import type {
   AgentDoc, AlertDoc, AnnouncementDoc, AnnouncementSendDoc, CampaignDoc, DailyStatDoc, DomainDoc, EmailAccountDoc, EventDoc, FeedTokenDoc, HeartbeatDoc, ImportDoc, InviteDoc,
-  JobRunDoc, LeadDoc, LlmCallDoc, MediaDoc, MessageDoc, MigrationDoc, OAuthStateDoc, OrgDoc, PasswordResetDoc, PostDoc, SendDoc, SessionDoc,
+  JobRunDoc, LeadDoc, LlmCallDoc, MediaDoc, MessageDoc, MigrationDoc, OAuthStateDoc, OrgDoc, PasswordResetDoc, SendDoc, SessionDoc,
   SuppressionDoc, UserDoc
 } from './types';
 
@@ -45,7 +45,6 @@ export function cols(d: Db) {
     migrations: d.collection<MigrationDoc>('migrations'),
     feedTokens: d.collection<FeedTokenDoc>('feedTokens'),
     passwordResets: d.collection<PasswordResetDoc>('passwordResets'),
-    posts: d.collection<PostDoc>('posts'),
     media: d.collection<MediaDoc>('media'),
     announcements: d.collection<AnnouncementDoc>('announcements'),
     announcementSends: d.collection<AnnouncementSendDoc>('announcementSends'),
@@ -136,7 +135,6 @@ export function ensureIndexes(d: Db): Promise<void> {
       c.passwordResets.createIndex({ tokenHash: 1 }, { unique: true }),
       c.passwordResets.createIndex({ userId: 1, createdAt: -1 }),
       c.passwordResets.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 60 * 60 * 24 }),
-      c.posts.createIndex({ slug: 1 }, { unique: true }),
       c.announcements.createIndex({ createdAt: -1 }),
       d.collection('slowNavs').createIndex({ at: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 7 }), // slow page changes, /admin/system
       c.emailAccounts.createIndex({ status: 1, 'sync.dueAt': 1 }), // lanes: the inbox round most overdue
@@ -153,7 +151,6 @@ export function ensureIndexes(d: Db): Promise<void> {
       c.announcementSends.createIndex({ announcementId: 1, status: 1 }),
       c.announcementSends.createIndex({ token: 1 }, { unique: true, partialFilterExpression: { token: { $exists: true } } }), // an open or a click
       c.announcementSends.createIndex({ email: 1, sentAt: -1 }, { partialFilterExpression: { sentAt: { $exists: true } } }), // a reply, an unsubscribe
-      c.posts.createIndex({ status: 1, publishedAt: -1 }),
       c.media.createIndex({ createdAt: -1 })
     ]);
   })();

@@ -114,6 +114,10 @@ code{font-family:var(--mono)}
 .theme .sun{display:none}
 .is-light .theme .sun{display:block}.is-light .theme .moon{display:none}
 
+/* with public pages: their menu sits in the bar (content/nav.css) */
+.top .route{margin-inline:auto}
+@media (max-width:700px){.top:has(.route) :is(.word,.theme,.gh),.top:has(.route) .acts .btn:not(.pri){display:none}.top:has(.route) .page{gap:8px}}
+
 /* buttons */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;border:2px solid var(--fg);background:var(--panel);color:var(--fg);padding:12px 18px;font:500 12px/1.2 var(--mono);letter-spacing:.12em;text-transform:uppercase;text-decoration:none;white-space:nowrap;cursor:pointer;box-shadow:4px 4px 0 var(--shadow);transition:transform 80ms ease-out,box-shadow 80ms ease-out}
 .btn:hover{transform:translate(-1px,-1px);box-shadow:5px 5px 0 var(--shadow)}
@@ -384,6 +388,7 @@ td.hw .price{color:var(--fg)}
   .btn{transition:none}
 }
 </style>
+%GUIDES_HEAD%
 </head>
 <body>
 <header class="top">
@@ -396,7 +401,7 @@ td.hw .price{color:var(--fg)}
       <a href="#compare">Compare</a>
       <a href="#agents">Agents</a>
       <a href="#features">Features</a>
-      <a href="#run">Self-host</a>%BLOG_NAV%
+      <a href="#run">Self-host</a>
     </nav>
     <div class="acts">
       <a class="gh" href="https://github.com/gabrilator/hedwig">
@@ -777,10 +782,11 @@ docker compose up -d --build</span></pre><button class="copy" type="button">Copy
       <span class="word disp">Hedwig</span>
     </a>
     <nav aria-label="Footer">
+      %JUMP%
       <a href="https://github.com/gabrilator/hedwig">GitHub</a>
       <a href="https://github.com/gabrilator/hedwig/blob/main/docs/mcp.md">MCP docs</a>
       <a href="https://github.com/gabrilator/hedwig/blob/main/LICENSE">MIT license</a>
-      %BLOG_FOOT%<a href="/login">Log in</a>
+      <a href="/login">Log in</a>
     </nav>
     <p class="legal">Hedwig is open source cold email software under the MIT license.</p>
   </footer>
@@ -918,5 +924,6 @@ docker compose up -d --build</span></pre><button class="copy" type="button">Copy
   });
 })();
 </script>
+%GUIDES_SCRIPT%
 </body>
 </html>

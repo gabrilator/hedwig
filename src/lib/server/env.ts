@@ -11,6 +11,8 @@ export function envOpt(name: string): string | undefined {
   const v = process.env[name];
   return v === undefined || v === '' ? undefined : v;
 }
+/** This instance's own address, without a trailing slash. */
+export const siteOrigin = (fallback = '') => (envOpt('ORIGIN') ?? fallback).replace(/\/$/, '');
 export const isProd = () => process.env.NODE_ENV === 'production';
 /** Cookies are marked Secure exactly when the site is served over https; a plain-http origin would otherwise never get them back. */
 export const secureCookies = () => env('ORIGIN', '').startsWith('https://');
@@ -33,7 +35,7 @@ export const umamiScriptUrl = () => {
 };
 /**
  * Umami's session recorder (recorder.js, next to script.js) when UMAMI_RECORDER is on. Only ever loaded on signed-out
- * pages (home, blog, sign-up, log-in): inside the app a recording would capture people's leads, replies and mailboxes.
+ * pages (home, guides, sign-up, log-in): inside the app a recording would capture people's leads, replies and mailboxes.
  */
 export const umamiRecorderUrl = () =>
   umamiWebsiteId() && /^(1|true|on|yes)$/i.test(envOpt('UMAMI_RECORDER') ?? '') ? new URL('recorder.js', umamiScriptUrl()).toString() : null;

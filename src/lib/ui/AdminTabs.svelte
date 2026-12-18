@@ -6,7 +6,7 @@
     { href: '/admin/alerts', label: 'Alerts' },
     { href: '/admin/announce', label: 'Send to everyone' },
     { href: '/admin/emails', label: 'Emails' },
-    { href: '/admin/blog', label: 'Blog' },
+    { href: '/admin/pages', label: 'Pages' },
     { href: '/admin/system', label: 'System & health' }
   ];
   const on = (href: string) => (href === '/admin' ? page.url.pathname === '/admin' : page.url.pathname.startsWith(href));
