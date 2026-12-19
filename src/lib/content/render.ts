@@ -191,7 +191,7 @@ export function renderPage(site: Site, env: Env, p: ContentPage): string {
     ]
   }, `<article>
 <header class="hero"><div class="in"><div class="hero-t"><nav class="crumbs" aria-label="Breadcrumb"><a href="/${s.slug}">${esc(s.title)}</a></nav><h1>${esc(p.title)}</h1>
-<p class="by">${[p.author && esc(p.author), p.published && `<time datetime="${p.published}">${day(p.published)}</time>`, p.updated && p.updated !== p.published && `updated <time datetime="${p.updated}">${day(p.updated)}</time>`, `${readingMinutes(r.words)} min read`].filter(Boolean).join(' · ')} ${draftTag(p)}</p></div><div class="hero-art">${doodle(site, env, p.doodle, esc(p.doodleAlt))}</div></div></header>
+<p class="by">${[p.author && esc(p.author), `${readingMinutes(r.words)} min read`].filter(Boolean).join(' · ')} ${draftTag(p)}</p></div><div class="hero-art">${doodle(site, env, p.doodle, esc(p.doodleAlt))}</div></div></header>
 <div class="paper"><div class="prose">
 <div class="answer"><strong>The short answer</strong><p>${esc(p.answer)}</p></div>
 ${toc.length > 3 && !/class="toc"/.test(html) ? `<nav class="toc" aria-label="On this page"><strong>On this page</strong><ol>${toc.map((h) => `<li><a href="#${h.id}">${esc(h.text)}</a></li>`).join('')}</ol></nav>` : ''}

@@ -53,9 +53,9 @@ export function frontMatter(text: string): { data: Record<string, string>; body:
   return { data, body: m[2].trim() };
 }
 
-/** The questions under a `## Questions` heading, each a `###` followed by its answer; also given to search engines. */
+/** The questions under a `## Questions` (or `## Some questions`) heading, each a `###` followed by its answer; also given to search engines. */
 export function questions(body: string): { q: string; a: string }[] {
-  const part = body.split(/^## Questions\s*$/m)[1]?.split(/^## /m)[0];
+  const part = body.split(/^## (?:Some )?questions\s*$/im)[1]?.split(/^## /m)[0];
   if (!part) return [];
   return part.split(/^### /m).slice(1).map((b) => {
     const [q, ...rest] = b.split('\n');
