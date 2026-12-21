@@ -19,6 +19,10 @@ export interface UserDoc {
   passwordChangedAt?: Date;
   /** set when they clicked "stop these emails" under an admin's one-off email (announce.ts); they get no more of those */
   newsOffAt?: Date;
+  /** set when that opt-out was made in MailerLite and copied here (mailerlite.ts) */
+  newsOffVia?: 'mailerlite';
+  /** where this account stands on the MailerLite list; absent until a round has looked at it (mailerlite.ts) */
+  mailerlite?: { state: 'added' | 'refused' | 'left-out'; at: Date; note?: string };
 }
 /** An image uploaded before the pages had a repository of their own; still served at /media/{id}.{ext}. */
 export interface MediaDoc {

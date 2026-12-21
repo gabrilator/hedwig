@@ -5,6 +5,7 @@ import { SESSION_COOKIE, createSession, signup } from '$lib/server/auth';
 import { str } from '$lib/server/context';
 import { secureCookies } from '$lib/server/env';
 import { notifyAdminsOfSignup } from '$lib/server/admin';
+import { queueMailerlite } from '$lib/server/mailerlite';
 import { SOURCE_COOKIE, decodeSource } from '$lib/server/source';
 import { sendWelcome } from '$lib/server/welcome';
 
@@ -20,9 +21,10 @@ export const actions: Actions = {
       cookies.set(SESSION_COOKIE, s.token, { path: '/', httpOnly: true, sameSite: 'lax', secure: secureCookies(), expires: s.expiresAt });
       cookies.delete(SOURCE_COOKIE, { path: '/' });
       const origin = new URL(request.url).origin;
-      // After the response; neither holds up the sign-up.
+      // After the response; none of them holds up the sign-up.
       void sendWelcome(db, user, origin).catch(() => {});
       void notifyAdminsOfSignup(db, user, origin).catch(() => {});
+      void queueMailerlite(db).catch(() => {});
     } catch (e: any) {
       return fail(400, { error: e.message, email, name });
     }

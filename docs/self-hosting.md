@@ -39,7 +39,9 @@ exist, because sign-up refuses these addresses) ·
 without it replies are matched and stopped but not labelled) · `JEV_DAILY_CAP` (optional, default 300 Jev calls a day) · `MS_TENANT_ID`, `MS_CLIENT_ID`, `MS_CLIENT_SECRET` (Microsoft 365 mailboxes,
 below) · `RESEND_API_KEY` + `LOGIN_FROM` (optional: Hedwig's own emails to its users go through Resend; otherwise through the
 first connected mailbox of the workspace the email is about, for a team invitation that team's. Someone who just signed up
-has no mailbox, so the welcome and password-reset emails only go out with Resend).
+has no mailbox, so the welcome and password-reset emails only go out with Resend) · `MAILERLITE_API_KEY` (optional, on the
+live server only: the accounts here are kept on a MailerLite list too; see [MailerLite](#mailerlite-optional)) ·
+`MAILERLITE_GROUP` (optional: the group they are added to, default `Hedwig users`).
 
 ## Public pages (optional)
 
@@ -59,6 +61,17 @@ drafts. A version with a mistake is not published: the last good one stays, and 
 To write: `npm run content:preview -- ../my-content` opens every page in your browser, drafts included, and reloads as you
 save. It needs no database. `npm run content:check -- ../my-content` finds mistakes and says what would make a page easier
 to find. With `CONTENT_DIR=../my-content` in `.env`, `npm run dev` shows the same folder inside the app.
+
+## MailerLite (optional)
+
+To write newsletters and surveys to the people with an account here, in MailerLite. Hedwig keeps the list; it never sends
+through MailerLite.
+
+1. In MailerLite, open **Integrations**, then the API, and make a key.
+2. Add it as `MAILERLITE_API_KEY` to the live server's environment, for the web server and the worker. Restart.
+
+Each account's email, name, sign-up date and where it came from go to MailerLite, so mention it in your privacy notice.
+`/admin` shows when the list was last checked, how many people are on it, and anyone left out or refused.
 
 ## Admin and health
 

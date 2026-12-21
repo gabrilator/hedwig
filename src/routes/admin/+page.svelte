@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { enhance } from '$app/forms';
   import { ago, fmtDT, n } from '$lib/ui/format';
   import AdminTabs from '$lib/ui/AdminTabs.svelte';
-  let { data } = $props();
+  let { data, form } = $props();
   const srcMax = $derived(Math.max(1, ...data.sources.map((s) => s.n)));
   const srcTitle = (s: any) => s ? [s.utmSource && `utm_source ${s.utmSource}`, s.utmMedium && `medium ${s.utmMedium}`, s.utmCampaign && `campaign ${s.utmCampaign}`, s.referrer && `from ${s.referrer}`, `landed on ${s.landing}`, s.firstLanding !== s.landing && `first page ${s.firstLanding}`].filter(Boolean).join(' · ') : 'signed up before sources were recorded';
   const max = $derived(Math.max(1, ...data.perDay.map((d) => d.n)));
@@ -47,6 +48,22 @@
     <p class="mute sm" style="margin:10px 0 0">Tag the links you share so they show here by name: add <code>?ref=newsletter</code>, or <code>?utm_source=linkedin&amp;utm_campaign=launch</code>, to any link to this site.</p>
   </div>
 </div>
+
+{#if data.mailerlite}
+  {@const m = data.mailerlite}
+  <div class="panel" style="margin-bottom:18px">
+    <div class="hd"><h3>MailerLite list</h3><span class="lbl">group “{m.group}” · {m.okAt ? `checked ${ago(m.okAt)}` : 'not checked yet'}</span></div>
+    <div class="bd">
+      {#if form?.ok}<div class="flash">{form.ok}</div>{/if}
+      {#if m.error}<div class="flash err">The last check failed {ago(m.error.at)}: {m.error.text}</div>{/if}
+      <p style="margin:0 0 10px"><strong class="num">{n(m.onList)}</strong> on the list · <strong class="num">{n(m.off)}</strong> opted out, here or there{#if m.refused.length}{' · '}<strong class="num">{m.refused.length}</strong> refused by MailerLite{/if}{#if m.leftOut.length}{' · '}<strong class="num">{m.leftOut.length}</strong> left out{/if}</p>
+      {#if m.refused.length}<p class="mute sm">Refused, tried again once a day: {m.refused.map((r) => (r.note ? `${r.email} (${r.note})` : r.email)).join(', ')}</p>{/if}
+      {#if m.leftOut.length}<p class="mute sm">Left out because the name looks made by a bot, until they log in: {m.leftOut.join(', ')}</p>{/if}
+      <p class="mute sm">New accounts are added by themselves, and whoever unsubscribes in one place stops getting emails from both.</p>
+      <form method="POST" action="?/mailerlite" use:enhance><button class="btn sm" type="submit">Check now</button></form>
+    </div>
+  </div>
+{/if}
 
 <div class="wrap cards">
   <table>

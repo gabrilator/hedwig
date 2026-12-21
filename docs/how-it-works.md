@@ -109,6 +109,11 @@ link if it gets out. An app or an agent can read the same two addresses with a p
 - **Health** (/admin/system): the workers and their lanes, the share of inbox rounds and emails on time over 24 h and 7
   days, emails sent by day, by hour and by mailbox, each mailbox's last round and last failure, failures by step, and an
   event log of what changed.
+- **MailerLite list** (`src/lib/server/mailerlite.ts`, only with `MAILERLITE_API_KEY`): every ten minutes, and right after a
+  sign-up or an opt-out, the worker adds new accounts to one group and copies opt-outs both ways. Unsubscribing or
+  reporting spam there stops the one-off emails from `/admin/announce`, and the stop link under those unsubscribes there.
+  Nobody is subscribed again, someone deleted there is not added back, and names that look made by a bot stay out until
+  they log in. A new round also runs just before a one-off email goes out.
 - **Reply agent**: a reply is claimed atomically before Jev is called, so it is labelled once, retried at most twice after a
   failure, and never in parallel; a hard daily cap (`JEV_DAILY_CAP`) stops runaway usage. A status set by hand is final: the classifier skips that lead.
 - **Tracking**: one pixel per email on the tracking host; each person's opens recorded with their time, prefetch discounted.

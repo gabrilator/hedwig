@@ -23,6 +23,7 @@ import { markCurious } from '../lib/server/curious';
 import { contentRepo } from '../lib/server/content';
 import { syncContent } from '../lib/server/contentSync';
 import { runAnnouncement } from '../lib/server/announce';
+import { MAILERLITE_JOB, mailerliteConfigured, syncMailerlite } from '../lib/server/mailerlite';
 import { ObjectId } from 'mongodb';
 
 const VERSION = process.env.npm_package_version ?? '0.1.0';
@@ -131,8 +132,15 @@ async function main() {
 
   // An admin's one-off email to every account (/admin/announce). One at a time; a second run skips everyone already claimed.
   agenda.define<{ announcementId: string }>('announce', async (job) => {
+    // Whoever unsubscribed in MailerLite a moment ago is left out too. When it cannot be asked, the email still goes.
+    if (mailerliteConfigured()) await withRun(db, MAILERLITE_JOB, async () => syncMailerlite(db, WORKER)).catch((e) => console.error('[announce] MailerLite not asked:', e?.message ?? e));
     await withRun(db, 'announce', async () => runAnnouncement(db, new ObjectId(job.attrs.data.announcementId)));
   }, { lockLifetime: 30 * 60_000, concurrency: 1, removeOnComplete: true });
+
+  // The MailerLite list follows the accounts here, and opt-outs travel both ways (MAILERLITE_API_KEY).
+  agenda.define(MAILERLITE_JOB, async () => {
+    await withRun(db, MAILERLITE_JOB, async () => syncMailerlite(db, WORKER));
+  }, { lockLifetime: 5 * 60_000, concurrency: 1, removeOnComplete: true });
 
   agenda.on('fail', (err, job) => void logEvent(db, 'error', `Job ${job.attrs.name} failed: ${err.message}`, { worker: WORKER }));
   agenda.on('error', (err) => console.error('[agenda] error', err));
@@ -156,6 +164,8 @@ async function main() {
 
   if (contentRepo()) await agenda.every('5 minutes', 'content-sync');
   else await c.agendaJobs.deleteMany({ name: 'content-sync' });
+  if (mailerliteConfigured()) await agenda.every('10 minutes', MAILERLITE_JOB);
+  else await c.agendaJobs.deleteMany({ name: MAILERLITE_JOB });
 
   const lanes = startLanes(db, WORKER);
   const startedAt = new Date();

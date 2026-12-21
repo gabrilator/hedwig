@@ -4,6 +4,7 @@ import { env, resendConfigured, trackingBase } from './env';
 import { randomToken, signValue, verifySigned } from './crypto';
 import { fillTemplate } from './emailTemplates';
 import { enqueue } from './jobs';
+import { queueMailerlite } from './mailerlite';
 import { toCsv } from './feed';
 import { escapeHtml, htmlToText, isEmail, looksLikeHtml, textToEditorHtml, wrapEmailHtml } from './render';
 import { sanitizeAnnouncement } from './sanitize';
@@ -241,6 +242,7 @@ export async function turnNewsOff(db: Db, token: string): Promise<string | null>
   if (!u) return null;
   const turned = await c.users.updateOne({ _id: u._id, newsOffAt: { $not: { $type: 'date' } } }, { $set: { newsOffAt: now } });
   if (turned.modifiedCount) {
+    await queueMailerlite(db).catch(() => {}); // MailerLite stops too, if it is connected
     // Counted on the latest email they got, which is almost always the one they unsubscribed from.
     const last = await c.announcementSends.findOne({ email: u.email, sentAt: { $exists: true } }, { sort: { sentAt: -1 }, projection: { announcementId: 1 } });
     if (last) await firstTime(db, last._id, last.announcementId, 'stoppedAt', 'stopped', now);

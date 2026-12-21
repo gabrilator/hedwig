@@ -7,6 +7,7 @@ import { orgSpace } from '$lib/server/scope';
 import { envOpt, secureCookies } from '$lib/server/env';
 import { str } from '$lib/server/context';
 import { notifyAdminsOfSignup } from '$lib/server/admin';
+import { queueMailerlite } from '$lib/server/mailerlite';
 import type { ObjectId } from 'mongodb';
 
 /**
@@ -70,6 +71,7 @@ export const actions: Actions = {
     catch (e: any) { return fail(400, { error: e.message, name: str(fd, 'name') }); }
     await signIn(cookies, user._id);
     void notifyAdminsOfSignup(db, user, envOpt('ORIGIN') || url.origin).catch(() => {});
+    void queueMailerlite(db).catch(() => {});
     const r = await acceptInvite(db, params.token, user);
     if (!r.ok) return fail(400, { error: r.reason });
     goToTeam(cookies, r.org._id);
